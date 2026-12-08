@@ -1,0 +1,137 @@
+// Smoke tests for the main screens with synthetic data.
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pa_mobile/net/host_api.dart';
+import 'package:pa_mobile/notify/notifier.dart';
+import 'package:pa_mobile/protocol/frames.dart';
+import 'package:pa_mobile/state/credentials.dart';
+import 'package:pa_mobile/state/pa_controller.dart';
+import 'package:pa_mobile/store/thread_store.dart';
+import 'package:pa_mobile/ui/app.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/fakes.dart';
+
+void main() {
+  sqfliteFfiInit();
+
+  Future<(PaController, Directory)> pairedController(WidgetTester tester, {bool online = false}) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final tmp = (await tester.runAsync(() => Directory.systemTemp.createTemp('pa_w')))!;
+    final creds = MemoryCredentialStore();
+    await creds.save(Pairing(baseUrl: Uri.parse('https://host.example'), token: 't', device: testDevice));
+    final connector = FakeConnector()..failing = !online;
+    final c = PaController(
+      credentials: creds,
+      openStore: () => ThreadStore.open(databaseFactoryFfi, '${tmp.path}/w.db'),
+      api: HostApi(),
+      notifier: NoopNotifier(),
+      connector: connector.call,
+    );
+    await tester.runAsync(() async {
+      await c.init();
+      await c.store.setMeta('agent.name', '测试助手');
+      final now = DateTime.now().toUtc().toIso8601String();
+      await c.storeSeqFrame(DeliverFrame(
+          seq: 1, key: 'b1', text: '早。有两件事：\n\n1. **一件**\n2. 另一件', kind: DeliverKind.briefing, tier: 1, at: now));
+      await c.storeSeqFrame(ApprovalFrame(
+        seq: 2,
+        key: 'a1',
+        title: '发出这封邮件？',
+        body: '**致** someone@example.com\n\n正文',
+        buttons: const [
+          FrameButton(id: 'x.allow', label: '同意', style: ButtonTone.primary),
+          FrameButton(id: 'x.reject', label: '不同意'),
+          FrameButton(id: 'x.revise', label: '要改'),
+        ],
+        at: now,
+      ));
+      await c.storeSeqFrame(DeliverFrame(
+        seq: 3,
+        key: 'n1',
+        text: '高铁查到了',
+        kind: DeliverKind.notice,
+        tier: 2,
+        at: now,
+        buttons: const [FrameButton(id: 'buy', label: '买吧')],
+      ));
+      await c.storeSeqFrame(DeliverFrame(seq: 4, key: 'n1#2', text: '续：还有 23 张', kind: DeliverKind.notice, tier: 2, at: now));
+      await c.sendMessage('票先别买');
+      if (online) {
+        connector.last.host(welcome());
+        while (!c.isOnline) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+    });
+    return (c, tmp);
+  }
+
+  testWidgets('thread shows her messages, the pinned approval and the offline state', (tester) async {
+    final (c, tmp) = await pairedController(tester);
+    await tester.pumpWidget(PaApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('测试助手'), findsWidgets);
+    expect(find.textContaining('早。有两件事', findRichText: true), findsOneWidget);
+    expect(find.text('发出这封邮件？'), findsOneWidget);
+    // Offline: the pinned card can't be answered here.
+    expect(find.text('同意'), findsNothing);
+    expect(find.textContaining('连上才能在这里处理'), findsOneWidget);
+    // Split message: chips only once, under the last part.
+    expect(find.text('买吧'), findsOneWidget);
+    expect(find.text('票先别买'), findsOneWidget);
+    expect(find.text('连上就发给她'), findsOneWidget);
+    expect(find.textContaining('你的手机找不到她'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      c.dispose();
+      await tmp.delete(recursive: true);
+    });
+  });
+
+  testWidgets('online: pinned approval with inline buttons and the full sheet', (tester) async {
+    final (c, tmp) = await pairedController(tester, online: true);
+    await tester.pumpWidget(PaApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('你的手机找不到她'), findsNothing);
+    // Inline: the primary button and one other; the third is in the sheet.
+    expect(find.text('同意'), findsOneWidget);
+    expect(find.text('不同意'), findsOneWidget);
+    expect(find.text('要改'), findsNothing);
+
+    // Approval sheet shows the full body and all buttons.
+    await tester.tap(find.text('看全文'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('someone@example.com', findRichText: true), findsOneWidget);
+    expect(find.text('要改'), findsOneWidget);
+    expect(find.text('已在别处处理'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      c.dispose();
+      await tmp.delete(recursive: true);
+    });
+  });
+
+  testWidgets('menu sheet disables screens without a protocol', (tester) async {
+    final (c, tmp) = await pairedController(tester);
+    await tester.pumpWidget(PaApp(controller: c));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.bySemanticsLabel('菜单'));
+    await tester.pumpAndSettle();
+    expect(find.text('她做了什么'), findsOneWidget);
+    expect(find.text('还没开放'), findsNWidgets(3));
+    await tester.tap(find.text('她怎么找你'));
+    await tester.pumpAndSettle();
+    expect(find.text('急事来电'), findsOneWidget);
+    await tester.runAsync(() async {
+      c.dispose();
+      await tmp.delete(recursive: true);
+    });
+  });
+}

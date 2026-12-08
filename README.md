@@ -4,7 +4,7 @@ DSH-OpenPA 的手机端入口（Flutter · iOS + Android）。
 
 和主 PA 在同一个主会话里对话，接收主动提醒、应答审批、把任意内容分享给 PA、扫一眼看板和事件，后续支持语音和视频通话。
 
-> 当前阶段：**设计**。还没有 Flutter 工程，先确定业务流程、框图、UX 和设计稿。
+> 当前阶段：**Android 先行的 MVP**。配对、对话线、审批、分享、按档位的本地通知、离线态已经能跑；看板、事件、「她做了什么」和语音还没有协议，入口置灰。
 
 ## 和其它仓库的关系
 
@@ -24,6 +24,82 @@ DSH-OpenPA 的手机端入口（Flutter · iOS + Android）。
 | [业务流程](docs/flows/README.md) | 配对、对话、主动出现与换通道、审批、分享、看板、通话 |
 | [框图与 UX](docs/ux/README.md) | 系统框图、信息架构、页面清单、每条流程对应的页面与状态 |
 | [设计稿](docs/design/README.md) | 关键页面的高保真稿 |
+| [协议 v1](docs/protocol.md) | App ↔ 主机的帧和 HTTP 接口 |
+| [协议落地说明](docs/protocol-notes-app.md) | App 端对协议空白处的取舍 |
+
+## 工程结构
+
+```
+lib/
+  protocol/   帧编解码、配对链接与地址（纯 Dart，主机模拟器也用）
+  net/        WebSocket 连接（hello / 心跳 / 退避 / 关闭码 / ack / 重发）、HTTP（配对、文件、头像）
+  store/      sqflite 本地库：按 key 去重、lastSeq、发件箱
+  state/      PaController：把连接、本地库、通知、分享接到界面；令牌存系统安全存储
+  notify/     档位 → 本地通知的规则（tier_policy）和 flutter_local_notifications 实现
+  share/      Android 分享入口的 Dart 侧（原生侧在 MainActivity.kt）
+  ui/         对话线、审批弹层、分享弹层、菜单、设置、配对、急事来电
+tool/
+  mock_host.dart      本地主机模拟器（协议 v1 全套，合成数据）
+test/                 协议、连接、本地库、档位规则、界面冒烟、对着模拟器的端到端
+docs/protocol.md            App ↔ 主机协议 v1
+docs/protocol-notes-app.md  App 端对协议没写清之处的取舍
+```
+
+## 开发
+
+需要 Flutter 3.50+、Android SDK、JDK 17。compileSdk 是 37（flutter_local_notifications 23 要求），第一次构建时 Gradle 会自动下载 platform 37、NDK 和 CMake，约 3 GB，先确认磁盘空间。
+
+```sh
+flutter pub get
+flutter analyze
+flutter test                      # 含对着进程内模拟主机的端到端测试
+flutter build apk --debug
+```
+
+### 用模拟主机跑
+
+模拟主机实现了协议 v1 的全部帧和 HTTP 接口，并照真实适配器（`pa-imgateway/app`）的行为来：8 位配对码（不分大小写）、相对路径的 `avatarUrl`、审批没有 `expiresAt`、按钮 ID 带前缀、`status` 只有 `typing`、长正文拆成 `key#2`…、未知帧 4400、4409 不先发 `error`。内容全是合成的。
+
+```sh
+dart run tool/mock_host.dart          # 监听 127.0.0.1:8787，打印配对码和配对链接
+```
+
+Android 模拟器里本机是 `10.0.2.2`：
+
+1. 启动模拟器（例如 `flutter emulators --launch <名字>`），`flutter run`。
+2. App 打开是配对页，点「扫不了？手动输入地址和配对码」，地址填 `http://10.0.2.2:8787`，配对码填终端里打印的那串。
+3. 配对后她先开口：一段见面话、一张钉住的审批卡、一条 2 档通知。
+
+真机：`adb reverse tcp:8787 tcp:8787`，地址填 `http://127.0.0.1:8787`。debug 包只对 `10.0.2.2`、`127.0.0.1`、`localhost` 放开明文 HTTP；release 包只走 HTTPS。
+
+模拟主机运行时在终端里输入命令（前面加秒数可延时，例如 `10 4` 是 10 秒后来一个 4 档，方便把 App 切到后台看通知）：
+
+| 命令 | 作用 |
+| --- | --- |
+| `r` | 一条回复 |
+| `2` / `3` / `4` | 2 档通知 / 3 档带按钮 / 4 档急事 |
+| `a` | 一张审批卡（3 档），点按钮后发 `approval-state` |
+| `b` | 见面时的那段话（briefing） |
+| `l` | 很长的消息，拆成几条 `deliver` |
+| `t` | 正在输入 开 / 关 |
+| `s` | 状态行文字（真实主机暂时不发） |
+| `e` / `x` / `w` | 审批在网页上处理了 / 过期了 / 在别的通道用文字回了（不发状态，要在 App 里手动收起） |
+| `o` | 重放开场 |
+| `p` | 新的配对码 |
+| `u` | 解除所有设备（4401，App 回到配对页） |
+| `q` | 退出 |
+
+选项：`--port`、`--bind`（默认 127.0.0.1）、`--public`（写进配对链接的地址，默认 `http://10.0.2.2:<port>`）、`--name`、`--code`、`--split-at`、`--no-scenario`。模拟主机的配对状态只在内存里，重启后要重新配对。
+
+## v1 的限制
+
+- **只有 App 进程活着时才有通知。** 没有 FCM，也还没有前台服务；App 被系统回收后连接就断了，她找你会改走飞书等备选通道。常驻连接（前台服务 + 电池优化豁免）是下一步。
+- 通知按钮会拉起 App 再发出（Android 要先解锁），不在后台 isolate 里处理。
+- 看板、事件、「她做了什么」、语音和视频通话没有协议，菜单里置灰；4 档来电页的「接听」只是回到对话线。
+- 带附件的消息要在线才能发；纯文字可以离线排队。收到的文件只显示，不能在手机上打开。
+- App 端「解除配对」只删本机令牌和记录，主机上要另外 `pa-app-pair revoke`（协议 v1 没有对应接口）。
+- 勿扰时段、急事名单、想你来电、早报、备选通道这些设置在主机上，v1 不在手机上显示。
+- 只做了 Android；iOS 工程能生成，但没有在 iOS 上验证过（免费签名本来也没有推送和来电）。
 
 ## 平台限制（已确认）
 
