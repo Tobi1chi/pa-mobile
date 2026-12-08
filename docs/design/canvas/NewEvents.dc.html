@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>事件</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#F1ECFF 0%,#F6F6FA 26%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;gap:14px;padding:12px 16px 0">
+
+  <header style="display:flex;align-items:center;height:48px;padding:0 4px">
+    <a href="NewMenu.dc.html" aria-label="返回" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+    </a>
+  </header>
+  <div style="padding:0 4px;display:flex;flex-direction:column;gap:4px">
+    <h1 style="margin:0;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.3px">事件</h1>
+    <span style="font-size:14px;color:#6E6F7E">今天进来的 12 件事，和她是怎么处理的</span>
+  </div>
+
+  <div style="display:flex;gap:8px;overflow:hidden">
+    <span style="height:34px;padding:0 14px;border-radius:17px;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center;flex-shrink:0">全部</span>
+    <span style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center;flex-shrink:0">邮件 6</span>
+    <span style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center;flex-shrink:0">日历 3</span>
+    <span style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center;flex-shrink:0">飞书 2</span>
+    <span style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center;flex-shrink:0">电话 1</span>
+  </div>
+
+  <div style="background:#FFFFFF;border-radius:22px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;overflow:hidden">
+    <a href="NewApproval.dc.html" style="display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #F0F0F4">
+      <span style="width:36px;height:36px;border-radius:18px;background:#E8F0FE;color:#1A5FD0;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;line-height:21px">Luma：请补充公司和职位</span><span style="font-size:12px;color:#9A9BAA">01:14 · 邮件</span></span>
+      <span style="align-self:center;height:24px;padding:0 8px;border-radius:12px;background:#FFF0DB;color:#8A4B00;font-size:12px;font-weight:600;display:flex;align-items:center;flex-shrink:0">3 档 · 等你</span>
+    </a>
+    <div style="display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #F0F0F4">
+      <span style="width:36px;height:36px;border-radius:18px;background:#FDECEC;color:#B4302A;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l2-4M16 21l-2-4"/></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;line-height:21px">12306：周五 15:12 有票</span><span style="font-size:12px;color:#9A9BAA">07:30 · 她查的</span></span>
+      <span style="align-self:center;height:24px;padding:0 8px;border-radius:12px;background:#ECEEFF;color:#3E4BD0;font-size:12px;font-weight:600;display:flex;align-items:center;flex-shrink:0">2 档 · 轻敲</span>
+    </div>
+    <div style="display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #F0F0F4">
+      <span style="width:36px;height:36px;border-radius:18px;background:#E2F5E9;color:#1B7A43;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;line-height:21px">林工约周四 14:00 过清单</span><span style="font-size:12px;color:#9A9BAA">11:30 · 飞书</span></span>
+      <span style="align-self:center;height:24px;padding:0 8px;border-radius:12px;background:#E7F5EC;color:#1B7A43;font-size:12px;font-weight:600;display:flex;align-items:center;flex-shrink:0">1 档 · 攒着说</span>
+    </div>
+    <div style="display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #F0F0F4">
+      <span style="width:36px;height:36px;border-radius:18px;background:#E8F0FE;color:#1A5FD0;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;line-height:21px">房东：12 月账单</span><span style="font-size:12px;color:#9A9BAA">14:05 · 邮件</span></span>
+      <span style="align-self:center;height:24px;padding:0 8px;border-radius:12px;background:#F1F0EC;color:#6B6A65;font-size:12px;font-weight:600;display:flex;align-items:center;flex-shrink:0">0 档 · 归档</span>
+    </div>
+    <div style="display:flex;gap:12px;padding:14px 16px">
+      <span style="width:36px;height:36px;border-radius:18px;background:#FDECEC;color:#B4302A;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;line-height:21px">陌生来电 · 疑似推销</span><span style="font-size:12px;color:#9A9BAA">16:20 · 电话</span></span>
+      <span style="align-self:center;height:24px;padding:0 8px;border-radius:12px;background:#F1F0EC;color:#6B6A65;font-size:12px;font-weight:600;display:flex;align-items:center;flex-shrink:0">0 档 · 挡掉</span>
+    </div>
+  </div>
+  <span style="align-self:center;font-size:12px;color:#9A9BAA">点一条可以看原文，也能改她的处理方式</span>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

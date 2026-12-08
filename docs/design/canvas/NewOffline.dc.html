@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>首屏 · 离线</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+@keyframes noZ{0%{opacity:0;transform:translate(0,0) scale(.7)}30%{opacity:1}100%{opacity:0;transform:translate(8px,-14px) scale(1)}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#E9E9EE 0%,#F4F4F7 26%,#F6F6FA 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;padding:12px 16px 24px">
+
+  <header style="display:flex;align-items:center;gap:12px;height:56px;padding:0 4px">
+    <span style="position:relative;width:44px;height:44px;flex-shrink:0">
+      <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="width:44px;height:44px;border-radius:22px;image-rendering:pixelated;display:block;filter:grayscale(.85) brightness(1.05)">
+      <span aria-hidden="true" style="position:absolute;right:-6px;top:-6px;font-size:12px;font-weight:700;color:#8A8B99;animation:noZ 2.4s ease-out infinite">z</span>
+      <span aria-hidden="true" style="position:absolute;right:-12px;top:-14px;font-size:10px;font-weight:700;color:#8A8B99;animation:noZ 2.4s 1.2s ease-out infinite">z</span>
+    </span>
+    <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+      <span style="font-size:17px;line-height:22px;font-weight:600">猫猫</span>
+      <span style="font-size:13px;line-height:18px;color:#6E6F7E;display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:4px;background:#B0B1BD"></span>连不上家里的 Mac · 12 分钟</span>
+    </span>
+    <a href="NewMenu.dc.html" aria-label="菜单" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>
+    </a>
+  </header>
+
+  <div style="margin-top:10px;border-radius:20px;background:#FFFFFF;padding:14px;display:flex;gap:12px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06)">
+    <span style="width:36px;height:36px;border-radius:18px;background:#ECECF2;color:#4A4B5A;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M3 3l18 18"/></svg>
+    </span>
+    <span style="flex:1;display:flex;flex-direction:column;gap:4px">
+      <span style="font-size:15px;font-weight:600">她在家里，你的手机找不到她</span>
+      <span style="font-size:13px;line-height:19px;color:#6E6F7E">这段时间她找你会改走飞书。检查 Tailscale 是否开着，或者家里的 Mac 是否睡着了。</span>
+      <span style="display:flex;gap:8px;margin-top:4px">
+        <button type="button" style="height:32px;padding:0 12px;border-radius:16px;border:0;background:#15161E;color:#FFFFFF;font-size:13px;font-weight:600">重试</button>
+        <button type="button" style="height:32px;padding:0 12px;border-radius:16px;border:0;background:#F0F0F5;font-size:13px">打开 Tailscale</button>
+      </span>
+    </span>
+  </div>
+
+  <section aria-label="等你处理" style="margin-top:10px;background:rgba(255,255,255,.6);border-radius:20px;padding:12px 14px;display:flex;align-items:center;gap:12px;border:1px dashed #E2D2B8">
+    <span style="width:36px;height:36px;border-radius:18px;background:#F4EBDD;color:#A6814E;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+    </span>
+    <span style="flex:1;display:flex;flex-direction:column;gap:1px">
+      <span style="font-size:14px;color:#6E6F7E">发出回 Luma 的报名邮件</span>
+      <span style="font-size:12px;color:#A6814E">连上才能在这里处理，飞书里也能同意</span>
+    </span>
+  </section>
+
+  <main style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:12px 4px 14px;overflow:hidden">
+    <div style="align-self:flex-start;max-width:280px;background:#FFFFFF;border-radius:6px 20px 20px 20px;padding:10px 14px;font-size:15px;line-height:22px;opacity:.6">高铁查到了：周五 15:12 二等座还有 23 张。</div>
+    <span style="align-self:center;font-size:12px;color:#7B7C8C">9:48 之后连不上</span>
+    <div style="align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+      <div style="max-width:240px;background:#5C5D68;color:#FFFFFF;border-radius:20px 20px 6px 20px;padding:10px 14px;font-size:15px;line-height:22px">票先别买，开完会再说</div>
+      <span style="font-size:12px;color:#8A8B99;display:flex;align-items:center;gap:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>连上就发给她</span>
+    </div>
+  </main>
+
+  <div style="height:60px;box-sizing:border-box;border-radius:30px;background:#FFFFFF;padding:0 8px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 16px 40px rgba(40,40,90,.10);display:flex;align-items:center;gap:8px">
+    <button type="button" aria-label="添加图片或文件" style="width:44px;height:44px;border-radius:22px;border:0;background:#F0F0F5;color:#4A4B5A;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <span style="flex:1;font-size:16px;color:#A3A4B3">先写下，连上就发…</span>
+    <span aria-label="打电话（离线不可用）" style="width:44px;height:44px;border-radius:22px;background:#E2E2EA;color:#A3A4B3;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 10v4M10 7v10M14 5v14M18 9v6"/></svg>
+    </span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
