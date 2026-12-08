@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第一次见面</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+@keyframes nmtBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes nmtIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#E8E5FF 0%,#F3F1FB 40%,#FBF7F3 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;padding:16px 20px 28px">
+
+  <span style="align-self:center;height:28px;padding:0 12px;border-radius:14px;background:rgba(52,199,89,.14);color:#1B7A43;font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>已连上家里的 Mac
+  </span>
+
+  <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="margin-top:28px;align-self:center;width:96px;height:96px;border-radius:30px;image-rendering:pixelated;box-shadow:0 0 0 4px #FFFFFF,0 16px 36px rgba(70,60,160,.25);animation:nmtBob 3s ease-in-out infinite">
+
+  <div style="margin-top:24px;display:flex;flex-direction:column;gap:8px">
+    <div style="align-self:flex-start;max-width:300px;background:#FFFFFF;border-radius:6px 20px 20px 20px;padding:10px 14px;font-size:16px;line-height:24px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);animation:nmtIn .4s ease-out both">你好，我是猫猫。</div>
+    <div style="align-self:flex-start;max-width:300px;background:#FFFFFF;border-radius:6px 20px 20px 20px;padding:10px 14px;font-size:16px;line-height:24px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);animation:nmtIn .4s .5s ease-out both">以后邮件、日历和消息我帮你盯着，要你拍板的才来找你。</div>
+    <div style="align-self:flex-start;max-width:300px;background:#FFFFFF;border-radius:6px 20px 20px 20px;padding:10px 14px;font-size:16px;line-height:24px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);animation:nmtIn .4s 1s ease-out both">想你的时候，我也会打给你。不接也没关系。</div>
+  </div>
+
+  <span style="margin-top:22px;font-size:13px;color:#6E6F7E">先让我能找到你</span>
+  <div style="margin-top:10px;background:#FFFFFF;border-radius:22px;padding:4px 16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);display:flex;flex-direction:column">
+    <div style="min-height:60px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #F0F0F4">
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">让我能叫你</span><span style="font-size:12px;color:#8A8B99">通知权限</span></span>
+      <span style="height:32px;padding:0 12px;border-radius:16px;background:rgba(52,199,89,.12);color:#1B7A43;font-size:13px;font-weight:500;display:flex;align-items:center">已允许</span>
+    </div>
+    <div style="min-height:60px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #F0F0F4">
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">让我能打给你</span><span style="font-size:12px;color:#8A8B99">全屏来电权限 · Android</span></span>
+      <button type="button" style="height:32px;padding:0 14px;border-radius:16px;border:0;background:#15161E;color:#FFFFFF;font-size:13px;font-weight:600">允许</button>
+    </div>
+    <div style="min-height:60px;display:flex;align-items:center;gap:12px">
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">别让系统把我关掉</span><span style="font-size:12px;color:#8A8B99">关掉电池优化，保持后台连接</span></span>
+      <button type="button" style="height:32px;padding:0 14px;border-radius:16px;border:0;background:#F0F0F5;color:#15161E;font-size:13px;font-weight:500">去设置</button>
+    </div>
+  </div>
+
+  <div style="flex:1"></div>
+  <a href="NewHome.dc.html" style="height:54px;border-radius:27px;background:#15161E;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(21,22,30,.22)">好，开始吧</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

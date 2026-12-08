@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置 · Material You</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4859C4;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#FBF8FF;font-family:Roboto,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1B1B21;display:flex;flex-direction:column;overflow:hidden">
+
+  <header style="height:64px;display:flex;align-items:center;gap:4px;padding:0 4px">
+    <a href="M3Main.dc.html" aria-label="返回" style="width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;color:#1B1B21">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+    </a>
+    <h1 style="margin:0;font-size:22px;line-height:28px;font-weight:400">设置</h1>
+  </header>
+
+  <h2 style="margin:0;padding:16px 16px 8px;font-size:14px;line-height:20px;font-weight:500;color:#4859C4">连接</h2>
+  <div style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+    <span style="flex:1;font-size:16px">主机</span><span style="font-size:14px;color:#46464F">pa-host</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01"/></svg>
+    <span style="flex:1;font-size:16px">状态</span><span style="font-size:14px;color:#146C2E">已连接 · 48 ms</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>
+    <span style="flex:1;font-size:16px">备选通道</span><span style="font-size:14px;color:#46464F">飞书</span>
+  </div>
+
+  <div style="height:1px;background:#E3E1EA;margin:8px 0"></div>
+  <h2 style="margin:0;padding:8px 16px 8px;font-size:14px;line-height:20px;font-weight:500;color:#4859C4">通知</h2>
+  <label style="display:flex;align-items:center;gap:16px;height:72px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>
+    <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:16px;line-height:24px">后台保持连接</span><span style="font-size:14px;line-height:20px;color:#46464F">Android · 常驻通知</span></span>
+    <input type="checkbox" checked aria-label="后台保持连接" style="position:absolute;opacity:0;width:1px;height:1px">
+    <span aria-hidden="true" style="width:52px;height:32px;box-sizing:border-box;border-radius:16px;background:{{primary}};display:flex;align-items:center;justify-content:flex-end;padding:0 4px"><span style="width:24px;height:24px;border-radius:12px;background:#FFFFFF"></span></span>
+  </label>
+  <div style="display:flex;align-items:center;gap:16px;height:72px;padding:0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#845400" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10v4M7 10v4"/></svg>
+    <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:16px;line-height:24px">电池优化</span><span style="font-size:14px;line-height:20px;color:#845400">未关闭 · 可能断开</span></span>
+    <a href="#" style="height:40px;padding:0 16px;border-radius:20px;background:#FFDDB8;color:#2B1700;font-size:14px;font-weight:500;display:flex;align-items:center">去设置</a>
+  </div>
+  <label style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/></svg>
+    <span style="flex:1;font-size:16px">审批用高优先级通知</span>
+    <input type="checkbox" checked aria-label="审批用高优先级通知" style="position:absolute;opacity:0;width:1px;height:1px">
+    <span aria-hidden="true" style="width:52px;height:32px;box-sizing:border-box;border-radius:16px;background:{{primary}};display:flex;align-items:center;justify-content:flex-end;padding:0 4px"><span style="width:24px;height:24px;border-radius:12px;background:#FFFFFF"></span></span>
+  </label>
+
+  <div style="height:1px;background:#E3E1EA;margin:8px 0"></div>
+  <h2 style="margin:0;padding:8px 16px 8px;font-size:14px;line-height:20px;font-weight:500;color:#4859C4">本机</h2>
+  <div style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
+    <span style="flex:1;font-size:16px">设备名</span><span style="font-size:14px;color:#46464F">我的 Pixel</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:16px;height:56px;padding:0 24px 0 16px">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="#46464F"/></svg>
+    <span style="flex:1;font-size:16px">外观</span><span style="font-size:14px;color:#46464F">跟随系统 · 动态取色</span>
+  </div>
+  <button type="button" style="display:flex;align-items:center;gap:16px;height:56px;padding:0 16px;border:0;background:transparent;color:#BA1A1A;font-size:16px;text-align:left">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7M4 4l16 16"/></svg>解除配对</button>
+
+  <span style="margin-top:auto;padding:12px 16px 20px;text-align:center;font-size:12px;color:#46464F">pa-mobile 0.1.0</span>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#4859C4","options":["#4859C4","#386A20","#8B4A62"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { primary: this.props.primary ?? '#4859C4' };
+  }
+}
+</script>
+</body>
+</html>

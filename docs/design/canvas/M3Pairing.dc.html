@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>扫码配对 · Material You</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4859C4;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#FBF8FF;font-family:Roboto,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1B1B21;display:flex;flex-direction:column;padding:24px 24px 24px;gap:16px">
+
+  <div style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
+    <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="width:64px;height:64px;border-radius:32px;image-rendering:pixelated">
+    <h1 style="margin:0;font-size:28px;line-height:36px;font-weight:400">连接你的猫猫</h1>
+    <p style="margin:0;font-size:15px;line-height:22px;color:#46464F">在电脑网页打开 设置 → 通道 → 添加手机，扫屏幕上的二维码</p>
+  </div>
+
+  <div style="align-self:center;width:240px;height:240px;border-radius:28px;background:#1B1B21;position:relative;display:flex;align-items:center;justify-content:center">
+    <div style="position:absolute;inset:32px;border:3px solid #DFE0FF;border-radius:20px"></div>
+    <div style="width:168px;height:3px;border-radius:2px;background:#BBC3FF"></div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;background:#F5F2FB;border-radius:16px">
+    <div style="display:flex;align-items:center;gap:16px;min-height:64px;padding:0 16px;border-bottom:1px solid #E3E1EA">
+      <span style="width:40px;height:40px;border-radius:20px;background:#C4EFD0;color:#0B5129;display:flex;align-items:center;justify-content:center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>
+      </span>
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:16px;line-height:24px">Tailscale</span><span style="font-size:14px;line-height:20px;color:#46464F">已连接 · 能找到主机</span></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;min-height:64px;padding:0 12px 0 16px">
+      <span style="width:40px;height:40px;border-radius:20px;background:#FFDDB8;color:#845400;display:flex;align-items:center;justify-content:center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </span>
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:16px;line-height:24px">相机</span><span style="font-size:14px;line-height:20px;color:#845400">需要权限才能扫码</span></span>
+      <button type="button" style="height:40px;padding:0 16px;border-radius:20px;border:0;background:#E1E0F9;color:#191A2C;font-size:14px;font-weight:500">允许</button>
+    </div>
+  </div>
+
+  <div style="flex:1"></div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <a href="M3Main.dc.html" style="height:56px;border-radius:28px;background:{{primary}};color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:500">配对完成（示意）</a>
+    <a href="#" style="height:48px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500">手动输入地址和配对码</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#4859C4","options":["#4859C4","#386A20","#8B4A62"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { primary: this.props.primary ?? '#4859C4' };
+  }
+}
+</script>
+</body>
+</html>

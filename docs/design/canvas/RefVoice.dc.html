@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考改版 · 语音</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+@keyframes rvSpin{to{transform:rotate(360deg)}}
+@keyframes rvBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes rvHalo{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:.9;transform:scale(1.08)}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#F1EFFF 0%,#F7F6FB 45%,#FBF7F4 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;align-items:center;padding:12px 20px 40px">
+
+  <header style="align-self:stretch;display:flex;align-items:center;justify-content:space-between;height:48px">
+    <a href="RefChat.dc.html" aria-label="收起" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;color:#15161E">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </a>
+    <span style="height:32px;padding:0 12px;border-radius:16px;background:rgba(255,255,255,.75);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#4A4B5A">
+      <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="width:20px;height:20px;border-radius:10px;image-rendering:pixelated">猫猫 · 04:12
+    </span>
+    <a href="#" aria-label="字幕" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;color:#15161E">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h4M7 14h7M14 10h3"/></svg>
+    </a>
+  </header>
+
+  <div style="margin-top:64px;position:relative;width:250px;height:250px;display:flex;align-items:center;justify-content:center">
+    <div aria-hidden="true" style="position:absolute;inset:-40px;border-radius:50%;background:radial-gradient(circle,rgba(140,120,255,.35) 0%,rgba(255,170,140,.18) 45%,rgba(255,255,255,0) 70%);animation:rvHalo 3.2s ease-in-out infinite"></div>
+    <div aria-hidden="true" style="position:relative;width:220px;height:220px;border-radius:50%;overflow:hidden;box-shadow:0 30px 60px rgba(80,70,200,.30),inset 0 -12px 30px rgba(40,30,140,.25);animation:rvBreath 3.2s ease-in-out infinite">
+      <div style="position:absolute;inset:-30%;background:conic-gradient(from 0deg,#4655D4,#8A72FF,#FF9DB8,#FFC79A,#7FD3FF,#4655D4);filter:blur(28px);animation:rvSpin 9s linear infinite"></div>
+      <div style="position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.85) 0%,rgba(255,255,255,.2) 22%,rgba(255,255,255,0) 45%)"></div>
+      <div style="position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 70% 85%,rgba(30,20,120,.35) 0%,rgba(30,20,120,0) 55%)"></div>
+    </div>
+  </div>
+
+  <span style="margin-top:44px;height:28px;padding:0 12px;border-radius:14px;background:rgba(90,85,232,.1);color:#3E4BD0;font-size:13px;font-weight:500;display:flex;align-items:center">在听你说</span>
+
+  <p style="margin:18px 0 0;max-width:320px;text-align:center;font-size:22px;line-height:32px;font-weight:600;letter-spacing:-.2px">周五下午去杭州，看看三点前后<span style="color:#B4B3C8">有没有二等座</span></p>
+
+  <div style="margin-top:22px;align-self:stretch;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:20px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07)">
+    <span style="width:36px;height:36px;border-radius:18px;background:#E8EAFF;color:#3E4BD0;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l2-4M16 21l-2-4"/></svg>
+    </span>
+    <span style="flex:1;display:flex;flex-direction:column;gap:1px">
+      <span style="font-size:14px;font-weight:600">后台在办</span>
+      <span style="font-size:13px;color:#7B7C8C">查周五下午去杭州的高铁</span>
+    </span>
+    <span style="font-size:12px;color:#9A9BAA">1 分钟</span>
+  </div>
+
+  <div style="flex:1"></div>
+
+  <div style="display:flex;align-items:center;gap:28px">
+    <button type="button" aria-label="静音" style="width:60px;height:60px;border-radius:30px;border:0;background:#FFFFFF;color:#15161E;box-shadow:0 1px 2px rgba(20,20,40,.05),0 8px 20px rgba(40,40,90,.10);display:flex;align-items:center;justify-content:center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <a href="RefChat.dc.html" aria-label="结束" style="width:76px;height:76px;border-radius:38px;background:#15161E;color:#FFFFFF;box-shadow:0 12px 26px rgba(21,22,30,.28);display:flex;align-items:center;justify-content:center">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </a>
+    <button type="button" aria-label="打字" style="width:60px;height:60px;border-radius:30px;border:0;background:#FFFFFF;color:#15161E;box-shadow:0 1px 2px rgba(20,20,40,.05),0 8px 20px rgba(40,40,90,.10);display:flex;align-items:center;justify-content:center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8"/></svg>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

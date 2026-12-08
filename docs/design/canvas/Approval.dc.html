@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>审批详情</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#3A47B5;text-decoration:none}a:hover{color:#2B3690}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#8C8D90;font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1C1D1F;display:flex;flex-direction:column;justify-content:flex-end">
+
+  <section aria-label="审批详情" style="height:780px;box-sizing:border-box;background:#FFFFFF;border-radius:24px 24px 0 0;padding:10px 20px 28px;display:flex;flex-direction:column;gap:16px">
+    <div style="align-self:center;width:40px;height:5px;border-radius:3px;background:#DADAD5"></div>
+
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px">
+        <span style="padding:2px 8px;border-radius:6px;background:#F7E3C4;color:#7A420C;font-weight:600">等你</span>
+        <span style="color:#5B5F66">猫猫发起 · 还剩 28 分钟</span>
+      </div>
+      <h1 style="margin:0;font-size:22px;font-weight:700">发送邮件</h1>
+    </div>
+
+    <div style="display:grid;grid-template-columns:56px 1fr;row-gap:8px;font-size:15px;line-height:22px;padding-bottom:14px;border-bottom:1px solid #E7E7E4">
+      <span style="color:#6B6F76">发件人</span><span>me@example.com</span>
+      <span style="color:#6B6F76">收件人</span><span>events@luma.example</span>
+      <span style="color:#6B6F76">主题</span><span>Re: AAIF Beijing Meetup registration</span>
+    </div>
+
+    <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:24px;color:#1C1D1F">
+      <p style="margin:0">您好，</p>
+      <p style="margin:0">感谢审核。补充报名信息如下：</p>
+      <p style="margin:0">公司：[你的公司]<br>职位：[你的职位]</p>
+      <p style="margin:0">期待参加周六 14:00 的活动。如还需要其他材料，请直接回复这封邮件。</p>
+      <p style="margin:0">祝好<br>[你的名字]</p>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:#F6F6F4;font-size:14px">
+      <span style="color:#6B6F76">相关</span>
+      <a href="#" style="font-weight:500">事件 · AAIF 北京 Meetup 报名</a>
+      <span style="color:#5B5F66">草稿第 2 版 · 发送前会再核对一次</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;gap:10px">
+        <a href="Main.dc.html" style="flex:1;height:48px;border-radius:14px;border:1px solid #DADAD5;background:#FFFFFF;color:#1C1D1F;font-size:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box">不同意</a>
+        <a href="Main.dc.html" style="flex:1;height:48px;border-radius:14px;background:{{accent}};color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center">同意并发送</a>
+      </div>
+      <a href="Main.dc.html" style="align-self:center;height:32px;display:flex;align-items:center;font-size:14px">让猫猫改一下</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#4655D4","options":["#4655D4","#2E9E5B","#C2410C"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#4655D4' };
+  }
+}
+</script>
+</body>
+</html>

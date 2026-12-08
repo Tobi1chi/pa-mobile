@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#3A47B5;text-decoration:none}a:hover{color:#2B3690}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#F6F6F4;font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1C1D1F;display:flex;flex-direction:column;gap:16px;padding:14px 16px 24px;overflow:hidden">
+
+  <a href="Main.dc.html" style="height:36px;display:flex;align-items:center;gap:4px;font-size:15px">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>猫猫</a>
+  <h1 style="margin:0 0 4px;font-size:26px;font-weight:700">设置</h1>
+
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 style="margin:0 4px;font-size:13px;font-weight:500;color:#6B6F76">连接</h2>
+    <div style="background:#FFFFFF;border:1px solid #E7E7E4;border-radius:14px;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #E7E7E4">
+        <span style="flex:1;font-size:15px">主机</span><span style="font-size:15px;color:#5B5F66">pa-host</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #E7E7E4">
+        <span style="flex:1;font-size:15px">状态</span>
+        <span style="display:flex;align-items:center;gap:6px;font-size:15px;color:#1F7A45"><span style="width:7px;height:7px;border-radius:4px;background:#2E9E5B"></span>已连接 · 48 ms</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px">
+        <span style="flex:1;font-size:15px">备选通道</span><span style="font-size:15px;color:#5B5F66">飞书</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 style="margin:0 4px;font-size:13px;font-weight:500;color:#6B6F76">通知</h2>
+    <div style="background:#FFFFFF;border:1px solid #E7E7E4;border-radius:14px;display:flex;flex-direction:column">
+      <label style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #E7E7E4">
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px">后台保持连接</span><span style="font-size:13px;color:#6B6F76">Android · 常驻通知</span></span>
+        <input type="checkbox" checked style="width:22px;height:22px;accent-color:{{accent}}">
+      </label>
+      <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #E7E7E4;background:#FFFBF4">
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px">电池优化</span><span style="font-size:13px;color:#7A420C">未关闭 · 可能断开</span></span>
+        <a href="#" style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #F1D9B5;background:#FFFFFF;color:#7A420C;font-size:14px;display:flex;align-items:center">去设置</a>
+      </div>
+      <label style="display:flex;align-items:center;gap:12px;padding:12px 14px">
+        <span style="flex:1;font-size:15px">审批用高优先级通知</span>
+        <input type="checkbox" checked style="width:22px;height:22px;accent-color:{{accent}}">
+      </label>
+    </div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 style="margin:0 4px;font-size:13px;font-weight:500;color:#6B6F76">本机</h2>
+    <div style="background:#FFFFFF;border:1px solid #E7E7E4;border-radius:14px;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #E7E7E4">
+        <span style="flex:1;font-size:15px">设备名</span><span style="font-size:15px;color:#5B5F66">我的 Pixel</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #E7E7E4">
+        <span style="flex:1;font-size:15px">外观</span><span style="font-size:15px;color:#5B5F66">跟随系统</span>
+      </div>
+      <button type="button" style="height:48px;border:0;background:transparent;color:#A3361B;font-size:15px;text-align:left;padding:0 14px">解除配对</button>
+    </div>
+  </section>
+
+  <div style="margin-top:auto;text-align:center;font-size:12px;color:#6B6F76">pa-mobile 0.1.0 · 名字和头像在电脑网页里改</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#4655D4","options":["#4655D4","#2E9E5B","#C2410C"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#4655D4' };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+.DS_Store
+# Flutter
+.dart_tool/
+build/
+.flutter-plugins*
+.packages
+*.iml
+.idea/
+# iOS / Android local
+ios/Pods/
+ios/Flutter/Generated.xcconfig
+android/local.properties
+android/.gradle/
+*.keystore
+*.jks
+# secrets
+.env

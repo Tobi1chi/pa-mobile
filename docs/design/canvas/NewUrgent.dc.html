@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>急事来电 · 4 档</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+@keyframes nuRing{0%{transform:scale(.8);opacity:.7}100%{transform:scale(1.9);opacity:0}}
+@keyframes nuShake{0%,100%{transform:rotate(0)}10%,30%{transform:rotate(-12deg)}20%,40%{transform:rotate(12deg)}50%{transform:rotate(0)}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:radial-gradient(120% 60% at 50% 20%,#4A1E24 0%,#22121A 55%,#140C12 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#FFFFFF;display:flex;flex-direction:column;align-items:center;padding:56px 24px 48px">
+
+  <span style="height:30px;padding:0 14px;border-radius:15px;background:rgba(255,92,72,.18);border:1px solid rgba(255,120,100,.4);color:#FFB4A8;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px">
+    <span style="width:8px;height:8px;border-radius:4px;background:#FF5C48"></span>急事 · 猫猫来电
+  </span>
+
+  <div style="margin-top:56px;position:relative;width:132px;height:132px">
+    <span aria-hidden="true" style="position:absolute;inset:0;border-radius:40px;border:2px solid rgba(255,92,72,.7);animation:nuRing 1.6s ease-out infinite"></span>
+    <span aria-hidden="true" style="position:absolute;inset:0;border-radius:40px;border:2px solid rgba(255,92,72,.7);animation:nuRing 1.6s .8s ease-out infinite"></span>
+    <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="position:relative;width:132px;height:132px;border-radius:40px;image-rendering:pixelated;display:block;box-shadow:0 16px 40px rgba(0,0,0,.5)">
+  </div>
+
+  <h1 style="margin:36px 0 0;font-size:30px;line-height:38px;font-weight:600">航班取消了</h1>
+  <p style="margin:8px 0 0;font-size:17px;line-height:26px;color:rgba(255,255,255,.75)">要你马上选一班</p>
+
+  <div style="margin-top:28px;align-self:stretch;border-radius:22px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+    <span style="font-size:13px;color:rgba(255,255,255,.6)">接之前先看一眼</span>
+    <span style="font-size:15px;line-height:22px">CA1234 北京→杭州 · 今晚 19:40 <b style="color:#FFB4A8;font-weight:600">已取消</b></span>
+    <div style="display:flex;gap:8px">
+      <span style="flex:1;border-radius:14px;background:rgba(255,255,255,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:600">21:05</span><span style="font-size:12px;color:rgba(255,255,255,.6)">今晚 · 剩 4 座</span></span>
+      <span style="flex:1;border-radius:14px;background:rgba(255,255,255,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:600">7:30</span><span style="font-size:12px;color:rgba(255,255,255,.6)">明早 · 充足</span></span>
+    </div>
+  </div>
+
+  <div style="flex:1"></div>
+
+  <div style="display:flex;gap:96px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
+      <a href="NewLock.dc.html" aria-label="稍后" style="width:72px;height:72px;border-radius:36px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14c5-5 13-5 18 0l-2 3-4-1v-3a10 10 0 0 0-6 0v3l-4 1z"/></svg>
+      </a>
+      <span style="font-size:14px">稍后</span>
+      <span style="font-size:12px;color:rgba(255,255,255,.55);margin-top:-6px">转成通知</span>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
+      <a href="RefVoice.dc.html" aria-label="接听" style="width:72px;height:72px;border-radius:36px;background:#34C759;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(52,199,89,.45)">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="animation:nuShake 1.4s ease-in-out infinite"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>
+      </a>
+      <span style="font-size:14px">接听</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

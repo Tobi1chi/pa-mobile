@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>审批详情 · Material You</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4859C4;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#7D7C84;font-family:Roboto,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1B1B21;display:flex;flex-direction:column;justify-content:flex-end">
+
+  <section aria-label="审批详情" style="height:784px;box-sizing:border-box;background:#F5F2FB;border-radius:28px 28px 0 0;padding:16px 24px 28px;display:flex;flex-direction:column;gap:16px">
+    <div style="align-self:center;width:32px;height:4px;border-radius:2px;background:#9A99A2"></div>
+
+    <div style="display:flex;align-items:center;gap:16px">
+      <span style="width:48px;height:48px;border-radius:24px;background:#FFDDB8;color:#845400;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg>
+      </span>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <h1 style="margin:0;font-size:24px;line-height:32px;font-weight:400">发送邮件</h1>
+        <span style="font-size:14px;line-height:20px;color:#46464F">猫猫发起 · 还剩 28 分钟</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;background:#FBF8FF;border-radius:16px">
+      <div style="display:flex;flex-direction:column;padding:10px 16px;border-bottom:1px solid #E3E1EA">
+        <span style="font-size:12px;line-height:16px;color:#46464F">收件人</span><span style="font-size:16px;line-height:24px">events@luma.example</span>
+      </div>
+      <div style="display:flex;flex-direction:column;padding:10px 16px">
+        <span style="font-size:12px;line-height:16px;color:#46464F">主题</span><span style="font-size:16px;line-height:24px">Re: AAIF Beijing Meetup registration</span>
+      </div>
+    </div>
+
+    <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:24px;padding:0 4px">
+      <p style="margin:0">您好，</p>
+      <p style="margin:0">感谢审核。补充报名信息如下：</p>
+      <p style="margin:0">公司：[你的公司]<br>职位：[你的职位]</p>
+      <p style="margin:0">期待参加周六 14:00 的活动。如还需要其他材料，请直接回复这封邮件。</p>
+      <p style="margin:0">祝好<br>[你的名字]</p>
+    </div>
+
+    <a href="#" style="display:flex;align-items:center;gap:16px;height:56px;padding:0 16px;border-radius:16px;background:#E9E7F0;color:#1B1B21">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="1.8" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"></rect><path d="M9 9h6M9 13h6M9 17h3"></path></svg>
+      <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;line-height:20px">AAIF 北京 Meetup 报名</span><span style="font-size:12px;line-height:16px;color:#46464F">事件 · 草稿第 2 版</span></span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#46464F" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+    </a>
+
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;gap:12px">
+        <a href="M3Main.dc.html" style="flex:1;height:48px;box-sizing:border-box;border-radius:24px;border:1px solid #767680;color:#4859C4;font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center">不同意</a>
+        <a href="M3Main.dc.html" style="flex:1;height:48px;border-radius:24px;background:{{primary}};color:#FFFFFF;font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center">同意并发送</a>
+      </div>
+      <a href="M3Main.dc.html" style="align-self:center;height:40px;padding:0 12px;display:flex;align-items:center;font-size:14px;font-weight:500">让猫猫改一下</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#4859C4","options":["#4859C4","#386A20","#8B4A62"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { primary: this.props.primary ?? '#4859C4' };
+  }
+}
+</script>
+</body>
+</html>

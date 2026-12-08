@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>分享给猫猫 · Material You</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4859C4;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#7D7C84;font-family:Roboto,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#1B1B21;display:flex;flex-direction:column;justify-content:flex-end">
+
+  <section aria-label="分享给猫猫" style="background:#F5F2FB;border-radius:28px 28px 0 0;padding:16px 24px 32px;display:flex;flex-direction:column;gap:20px">
+    <div style="align-self:center;width:32px;height:4px;border-radius:2px;background:#9A99A2"></div>
+
+    <div style="display:flex;align-items:center;gap:12px">
+      <img src="/_blob/72b306404670ee3ae2b611f2a55e960f" alt="" style="width:40px;height:40px;border-radius:20px;image-rendering:pixelated">
+      <h1 style="margin:0;flex:1;font-size:22px;line-height:28px;font-weight:400">分享给猫猫</h1>
+      <button type="button" aria-label="关闭" style="width:48px;height:48px;border-radius:24px;border:0;background:transparent;color:#46464F;display:flex;align-items:center;justify-content:center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <div style="display:flex;gap:16px;align-items:center;padding:12px;border-radius:16px;background:#FBF8FF">
+      <span style="width:56px;height:56px;border-radius:12px;background:#DFE0FF;color:#00105C;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+      </span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span style="font-size:15px;line-height:21px;font-weight:500">杭州周末两日游：西溪湿地与龙井村路线</span>
+        <span style="font-size:13px;line-height:18px;color:#46464F">travel.example.com</span>
+      </span>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" style="height:32px;padding:0 16px;border-radius:8px;border:1px solid #767680;background:transparent;color:#46464F;font-size:14px;font-weight:500">记住</button>
+      <button type="button" aria-pressed="true" style="height:32px;padding:0 16px 0 8px;border-radius:8px;border:0;background:#E1E0F9;color:#191A2C;font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>稍后提醒</button>
+      <button type="button" style="height:32px;padding:0 16px;border-radius:8px;border:1px solid #767680;background:transparent;color:#46464F;font-size:14px;font-weight:500">帮我处理</button>
+    </div>
+
+    <div style="position:relative;padding-top:8px">
+      <label for="m3note" style="position:absolute;left:12px;top:0;padding:0 4px;background:#F5F2FB;font-size:12px;line-height:16px;color:#4859C4">备注</label>
+      <textarea id="m3note" rows="3" style="width:100%;box-sizing:border-box;resize:none;border:2px solid #4859C4;border-radius:4px;padding:14px 14px;background:transparent;font:inherit;font-size:16px;line-height:24px;color:#1B1B21">周五提醒我看这个，顺便看看那周末的天气</textarea>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:12px">
+      <span style="flex:1;font-size:13px;color:#46464F">已连接 · pa-host</span>
+      <a href="M3Main.dc.html" style="height:48px;padding:0 32px;border-radius:24px;background:{{primary}};color:#FFFFFF;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:500">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>发送</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"primary":{"editor":"color","default":"#4859C4","options":["#4859C4","#386A20","#8B4A62"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { primary: this.props.primary ?? '#4859C4' };
+  }
+}
+</script>
+</body>
+</html>
