@@ -1,8 +1,8 @@
-// Tier-4 incoming call screen (NewUrgent). v1 has no voice: "接听" opens the
-// thread at the message; "稍后" turns it into a ringing notification.
+// Tier-4 incoming call screen.
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../notify/tier_policy.dart';
 import '../protocol/frames.dart';
@@ -20,6 +20,7 @@ class CallScreen extends StatefulWidget {
 }
 
 class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateMixin {
+  bool _answering = false;
   late final AnimationController _ring = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))
     ..repeat();
 
@@ -37,6 +38,16 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
 
   Future<void> _later(ThreadItem item) async {
     final c = PaScope.read(context);
+    if (item.deliver.callExpiresAt != null) {
+      if (_answering) return;
+      try {
+        await c.respondToCall(widget.itemKey, answer: false);
+      } catch (_) {
+        await c.notifier.cancel(widget.itemKey);
+      }
+      if (mounted) Navigator.pop(context);
+      return;
+    }
     // Becomes a tier-3 notification (and stays in the thread).
     await c.notifier.show(item, NotifyForm.ring, agentName: c.agentName, avatarPath: c.avatarPath);
     if (mounted) Navigator.pop(context);
@@ -44,6 +55,23 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
 
   Future<void> _answer() async {
     final c = PaScope.read(context);
+    if (c.store.item(widget.itemKey)?.deliver.callExpiresAt != null) {
+      if (_answering) return;
+      setState(() => _answering = true);
+      try {
+        final url = await c.respondToCall(widget.itemKey, answer: true);
+        if (url == null || !await launchUrl(url, mode: LaunchMode.externalApplication)) {
+          throw StateError('call URL unavailable');
+        }
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('来电已结束或暂时无法接通')));
+        setState(() => _answering = false);
+        return;
+      }
+      if (mounted) Navigator.pop(context);
+      return;
+    }
     await c.notifier.cancel(widget.itemKey);
     if (mounted) Navigator.pop(context);
   }
@@ -89,7 +117,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFFF5C48), shape: BoxShape.circle)),
                     const SizedBox(width: 8),
-                    Text('急事 · ${c.agentName}来电',
+                    Text(d.callExpiresAt == null ? '急事 · ${c.agentName}来电' : '${c.agentName}来电',
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFFFB4A8))),
                   ]),
                 ),
@@ -172,7 +200,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                     _RoundAction(
                       color: const Color(0x24FFFFFF),
                       icon: Icons.call_end_rounded,
-                      label: '稍后',
+                      label: d.callExpiresAt == null ? '稍后' : '拒接',
                       sub: '转成通知',
                       onTap: () => _later(item),
                     ),

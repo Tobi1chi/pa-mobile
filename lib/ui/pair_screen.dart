@@ -19,8 +19,12 @@ String pairErrorText(PairError e) => switch (e) {
       PairError.server => '主机没接受这次配对，稍后再试',
     };
 
+enum PairMode { scanner, manual }
+
 class PairScreen extends StatefulWidget {
-  const PairScreen({super.key});
+  const PairScreen({super.key, this.initialMode, this.returnOnPaired = false});
+  final PairMode? initialMode;
+  final bool returnOnPaired;
   @override
   State<PairScreen> createState() => _PairScreenState();
 }
@@ -35,6 +39,17 @@ class _PairScreenState extends State<PairScreen> {
   final _base = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _manual = widget.initialMode == PairMode.manual;
+    if (widget.initialMode == PairMode.scanner) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startScan();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -80,6 +95,7 @@ class _PairScreenState extends State<PairScreen> {
     });
     try {
       await PaScope.read(context).pairWith(base, code, deviceName: name);
+      if (mounted && widget.returnOnPaired) Navigator.pop(context);
     } on PairException catch (e) {
       if (!mounted) return;
       setState(() {

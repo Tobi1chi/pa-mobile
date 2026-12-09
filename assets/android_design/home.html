@@ -1,0 +1,128 @@
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+input::placeholder{color:#A3A4B3}
+@keyframes nhDot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}
+@keyframes nhPulse{0%{box-shadow:0 0 0 0 rgba(52,199,89,.45)}70%{box-shadow:0 0 0 6px rgba(52,199,89,0)}100%{box-shadow:0 0 0 0 rgba(52,199,89,0)}}
+@keyframes nhIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes nhLift{from{opacity:0;transform:translateY(-10px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes nhDrop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@keyframes nhFloat{0%,100%{transform:rotate(6deg) translateY(0)}50%{transform:rotate(3deg) translateY(-4px)}}
+</style>
+<div data-screen="Home" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#E4E2FF 0%,#EEECFF 22%,#F6F6FA 48%,#F6F6FA 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;padding:12px 16px 20px">
+<div aria-hidden="true" data-region="0" style="position:absolute;left:-80px;top:-120px;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(160,150,255,.45) 0%,rgba(160,150,255,0) 70%)"></div>
+<div aria-hidden="true" data-region="1" style="position:absolute;right:-110px;top:40px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(255,205,180,.45) 0%,rgba(255,205,180,0) 70%)"></div>
+<header data-region="2" style="position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 4px">
+<a aria-label="看板" data-part="0" data-target="Board" href="#" style="width:44px;height:44px;border-radius:22px;background:rgba(255,255,255,.85);box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;color:#15161E;flex-shrink:0">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24" width="20"><rect height="7" rx="2.2" width="7" x="4" y="4"></rect><rect height="7" rx="2.2" width="7" x="13" y="4"></rect><rect height="7" rx="2.2" width="7" x="4" y="13"></rect><rect height="7" rx="2.2" width="7" x="13" y="13"></rect></svg>
+</a>
+<span data-condition="showStatus" data-part="1" style="display:contents">
+<span style="min-width:0;height:32px;padding:0 12px;border-radius:16px;background:rgba(255,255,255,.7);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#4A4B5A;white-space:nowrap;overflow:hidden">
+<span style="display:flex;gap:3px;color:#5A55E8"><span style="width:4px;height:4px;border-radius:2px;background:currentColor;animation:nhDot 1.2s infinite"></span><span style="width:4px;height:4px;border-radius:2px;background:currentColor;animation:nhDot 1.2s .15s infinite"></span><span style="width:4px;height:4px;border-radius:2px;background:currentColor;animation:nhDot 1.2s .3s infinite"></span></span>
+        在盯周五 15:12 那班的余票
+      </span>
+</span>
+<span data-condition="showTab" data-part="2" style="display:contents">
+<button aria-label="展开等你处理的事" data-on="onExpand" style="height:36px;padding:0 10px 0 12px;border-radius:18px;border:0;background:#FFE9CC;color:#8A4B00;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;box-shadow:0 6px 16px rgba(138,75,0,.16);animation:nhDrop .35s cubic-bezier(.2,.8,.2,1)" type="button">
+<svg aria-hidden="true" fill="none" height="13" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" viewbox="0 0 24 24" width="13"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>1 件等你 · 28 分钟
+        <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewbox="0 0 24 24" width="14"><path d="m6 9 6 6 6-6"></path></svg>
+</button>
+</span>
+<a aria-label="猫猫：看板、事件和设置" data-part="3" data-target="Menu" href="#" style="position:relative;width:44px;height:44px;flex-shrink:0">
+<img alt="" src="illustration-1.png" style="width:44px;height:44px;border-radius:22px;image-rendering:pixelated;display:block;box-shadow:0 0 0 2px #FFFFFF,0 6px 16px rgba(40,40,90,.12)"/>
+<span style="position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:6px;background:#34C759;border:2px solid #FFFFFF;animation:nhPulse 2.2s infinite"></span>
+</a>
+</header>
+<section data-region="3" style="position:relative;margin-top:20px;padding:0 4px;display:flex;flex-direction:column">
+<h1 data-part="0" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px">早上好</h1>
+<p data-part="1" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px;color:#7E7BA3"><span data-bind="greet2"></span></p>
+</section>
+<span data-condition="showHero" data-region="4" style="display:contents">
+<section aria-label="等你处理" data-part="0" style="position:relative;z-index:3;margin:18px 0 -40px;height:172px;box-sizing:border-box;border-radius:28px;padding:18px 18px 24px;overflow:hidden;color:#FFFFFF;background:linear-gradient(135deg,#3E4BD0 0%,#5A55E8 60%,#7A66F5 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(40,40,120,.14),0 22px 44px -8px rgba(70,85,212,.48),0 52px 80px -28px rgba(30,30,90,.40);display:flex;flex-direction:column;animation:nhLift .45s cubic-bezier(.2,.8,.2,1)">
+<div aria-hidden="true" style="position:absolute;right:-40px;top:-60px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.28) 0%,rgba(255,255,255,0) 70%)"></div>
+<div aria-hidden="true" style="position:absolute;left:-30px;bottom:-90px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(255,190,150,.35) 0%,rgba(255,190,150,0) 70%)"></div>
+<img alt="" src="illustration-1.png" style="position:absolute;right:18px;top:16px;width:68px;height:68px;border-radius:20px;image-rendering:pixelated;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 12px 24px rgba(20,20,80,.35);animation:nhFloat 4s ease-in-out infinite"/>
+<span style="position:relative;align-self:flex-start;height:24px;padding:0 10px;border-radius:12px;background:#FFE2B8;color:#7A420C;font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">
+<svg aria-hidden="true" fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" viewbox="0 0 24 24" width="12"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>等你 · 28 分钟内
+      </span>
+<span style="position:relative;margin-top:10px;font-size:19px;line-height:25px;font-weight:600">回 Luma 的报名邮件</span>
+<span style="position:relative;margin-top:2px;font-size:14px;line-height:20px;color:rgba(255,255,255,.82)">补公司和职位，草稿写好了</span>
+<div style="flex:1"></div>
+<div style="position:relative;display:flex;align-items:center;gap:8px">
+<button data-on="onApprove" style="height:36px;padding:0 18px;border-radius:18px;border:0;background:#FFFFFF;color:#2F3AB8;font-size:14px;font-weight:600" type="button">同意</button>
+<button data-on="onReject" style="height:36px;padding:0 14px;border-radius:18px;border:0;background:rgba(255,255,255,.16);color:#FFFFFF;font-size:14px;font-weight:500" type="button">不同意</button>
+<div style="flex:1"></div>
+<a data-target="Approval" href="#" style="height:36px;display:flex;align-items:center;font-size:14px;font-weight:500;color:#FFFFFF">看全文 ›</a>
+</div>
+<button aria-label="收起，上滑也可以" data-on="onCollapse" style="position:absolute;left:50%;bottom:2px;transform:translateX(-50%);width:64px;height:22px;border:0;background:transparent;display:flex;align-items:center;justify-content:center;padding:0" type="button"><span style="width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.55)"></span></button>
+</section>
+</span>
+<main data-region="5" style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:12px 4px 12px;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 56px);mask-image:linear-gradient(180deg,transparent 0,#000 56px)">
+<div data-part="0" style="display:flex;flex-direction:column;gap:12px;opacity:.45">
+<div style="align-self:flex-end;max-width:240px;background:#15161E;color:#FFFFFF;border-radius:22px 22px 6px 22px;padding:10px 14px;font-size:15px;line-height:22px">高铁明早再说吧，困了</div>
+<div style="align-self:flex-start;max-width:280px;background:#FFFFFF;border-radius:6px 22px 22px 22px;padding:10px 14px;font-size:15px;line-height:22px">好，晚安。我夜里接着查。</div>
+</div>
+<span data-part="1" style="align-self:center;height:24px;padding:0 10px;border-radius:12px;background:rgba(21,22,30,.05);font-size:12px;color:#6E6F7E;display:flex;align-items:center">今天 7:41</span>
+<div data-part="2" style="align-self:flex-start;max-width:300px;display:flex;flex-direction:column;gap:8px;animation:nhIn .5s ease-out">
+<div style="background:#FFFFFF;border-radius:6px 22px 22px 22px;padding:12px 16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);display:flex;flex-direction:column;gap:10px">
+<span style="font-size:15px;line-height:23px">早。有两件事：</span>
+<div style="display:flex;align-items:flex-start;gap:10px">
+<span style="width:22px;height:22px;border-radius:11px;background:#FFE9CC;color:#8A4B00;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">1</span>
+<span data-condition="pending" style="display:contents">
+<span style="font-size:15px;line-height:23px">Luma 的回信写好了，<b style="font-weight:600">等你点头</b></span>
+</span>
+<span data-condition="done" style="display:contents">
+<span style="font-size:15px;line-height:23px;color:#A3A4B3;text-decoration:line-through">Luma 的回信写好了，等你点头</span>
+</span>
+</div>
+<div style="display:flex;align-items:flex-start;gap:10px">
+<span style="width:22px;height:22px;border-radius:11px;background:#E8EAFF;color:#3E4BD0;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">2</span>
+<span style="font-size:15px;line-height:23px">周五 <b style="font-weight:600">15:12</b> 二等座还有 23 张，要现在买吗？</span>
+</div>
+</div>
+<span style="align-self:flex-start;height:26px;padding:0 10px 0 6px;border-radius:13px;background:#FFFFFF;font-size:12px;color:#4A4B5A;display:flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(20,20,40,.04)">
+<span style="width:18px;height:18px;border-radius:9px;background:#FDECEC;color:#B4302A;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" fill="none" height="11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" viewbox="0 0 24 24" width="11"><rect height="14" rx="3" width="14" x="5" y="3"></rect><path d="M5 11h14M8 21l2-4M16 21l-2-4"></path></svg></span>
+        来自邮件和 12306
+      </span>
+</div>
+<span data-condition="approved" data-part="3" style="display:contents">
+<span style="align-self:center;height:28px;padding:0 12px;border-radius:14px;background:#E2F5E9;color:#1B7A43;font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;animation:nhIn .3s ease-out">
+<svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" viewbox="0 0 24 24" width="14"><path d="m5 12 5 5 9-10"></path></svg>你同意了，邮件已发出
+      </span>
+</span>
+<span data-condition="rejected" data-part="4" style="display:contents">
+<span style="align-self:center;height:28px;padding:0 12px;border-radius:14px;background:rgba(21,22,30,.06);color:#4A4B5A;font-size:13px;font-weight:500;display:flex;align-items:center;animation:nhIn .3s ease-out">没发。她会问你要怎么改</span>
+</span>
+<div data-part="5" style="display:flex;gap:8px;flex-wrap:wrap">
+<button data-on="onChip1" style="height:36px;padding:0 14px;border-radius:18px;border:1px solid #DCDAF5;background:rgba(255,255,255,.7);color:#3E4BD0;font-size:14px" type="button">票先别买，开完会再说</button>
+<button data-on="onChip2" style="height:36px;padding:0 14px;border-radius:18px;border:1px solid #DCDAF5;background:rgba(255,255,255,.7);color:#3E4BD0;font-size:14px" type="button">买吧</button>
+</div>
+</main>
+<div data-region="6" style="position:relative;border-radius:28px;background:#FFFFFF;padding:14px 12px 12px 18px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 16px 40px rgba(40,40,90,.12);display:flex;flex-direction:column;gap:10px">
+<label data-part="0" for="nhMsg" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">消息</label>
+<input data-input="onInput" data-part="1" id="nhMsg" placeholder="跟猫猫说点什么…" style="height:28px;border:0;outline:none;background:transparent;font:inherit;font-size:16px;color:#15161E;padding:0"/>
+<div data-part="2" style="display:flex;align-items:center;gap:8px">
+<button aria-label="添加图片或文件" style="width:36px;height:36px;border-radius:18px;border:1px solid #E6E6EE;background:#FFFFFF;color:#4A4B5A;display:flex;align-items:center;justify-content:center;margin-left:-6px" type="button">
+<svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24" width="18"><path d="M12 5v14M5 12h14"></path></svg>
+</button>
+<button data-on="onRemind" style="height:36px;padding:0 12px;border-radius:18px;border:1px solid #E6E6EE;background:#FFFFFF;color:#4A4B5A;font-size:13px;display:flex;align-items:center;gap:6px" type="button">
+<svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="15"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"></path></svg>提醒我
+      </button>
+<button data-on="onNote" style="height:36px;padding:0 12px;border-radius:18px;border:1px solid #E6E6EE;background:#FFFFFF;color:#4A4B5A;font-size:13px;display:flex;align-items:center;gap:6px" type="button">
+<svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="15"><path d="M5 4h11l3 3v13H5z"></path><path d="M9 4v5h6"></path></svg>记一下
+      </button>
+<div style="flex:1"></div>
+<span data-condition="empty" style="display:contents">
+<a aria-label="和她通话" data-target="Call" href="#" style="width:44px;height:44px;border-radius:22px;background:#15161E;color:#FFFFFF;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(21,22,30,.25)">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" viewbox="0 0 24 24" width="20"><path d="M6 10v4M10 7v10M14 5v14M18 9v6"></path></svg>
+</a>
+</span>
+<span data-condition="hasText" style="display:contents">
+<button aria-label="发送" data-on="onSend" style="width:44px;height:44px;border-radius:22px;border:0;background:#15161E;color:#FFFFFF;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(21,22,30,.25)" type="button">
+<svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewbox="0 0 24 24" width="18"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+</button>
+</span>
+</div>
+</div>
+</div>

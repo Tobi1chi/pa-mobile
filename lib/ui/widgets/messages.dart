@@ -1,8 +1,10 @@
 // Thread rows: her messages (reply / notice / briefing), the user's messages,
 // reply chips, attachments, approval traces.
 
+import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -109,7 +111,7 @@ class HerMessage extends StatelessWidget {
       case DeliverKind.reply:
         final notice = d.kind == DeliverKind.notice && !continued;
         final (label, labelColor) = switch (d.tier) {
-          4 => ('急事', Pa.danger),
+          4 => (d.callExpiresAt == null ? '急事' : '语音来电', Pa.danger),
           3 => ('要你拍板', Pa.amber),
           _ => ('她找你', Pa.indigo),
         };
@@ -139,6 +141,8 @@ class HerMessage extends StatelessWidget {
                   ),
                 ),
               if (d.text.isNotEmpty) PaMarkdown(d.text),
+              if ((DateTime.tryParse(d.callExpiresAt ?? '')?.isAfter(DateTime.now()) ?? false))
+                TextButton(onPressed: () => PaScope.read(context).openCall(item.id), child: const Text('接听')),
               _Attachments(item: item),
             ],
           ),
@@ -331,12 +335,68 @@ class _Attachments extends StatelessWidget {
                         ),
                 ),
               )
+            else if (a.kind == 'voice')
+              _VoiceChip(key: ValueKey(a.id), attachment: a, path: local[a.id])
             else
               _FileChip(a: a, mine: mine),
         ],
       ),
     );
   }
+}
+
+class _VoiceChip extends StatefulWidget {
+  const _VoiceChip({super.key, required this.attachment, this.path});
+  final Attachment attachment;
+  final String? path;
+
+  @override
+  State<_VoiceChip> createState() => _VoiceChipState();
+}
+
+class _VoiceChipState extends State<_VoiceChip> {
+  final AudioPlayer _player = AudioPlayer();
+  bool _loading = false;
+
+  Future<void> _toggle() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      if (_player.state == PlayerState.playing) {
+        await _player.pause();
+      } else if (_player.state == PlayerState.paused) {
+        await _player.resume();
+      } else {
+        final c = PaScope.read(context);
+        final path = widget.path;
+        final source = path != null && File(path).existsSync()
+            ? DeviceFileSource(path, mimeType: widget.attachment.mime)
+            : BytesSource(await c.downloadAttachment(widget.attachment.id), mimeType: widget.attachment.mime);
+        if (mounted) await _player.play(source);
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('语音暂时无法播放')));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<PlayerState>(
+        stream: _player.onPlayerStateChanged,
+        initialData: _player.state,
+        builder: (_, state) => OutlinedButton.icon(
+          onPressed: _loading ? null : _toggle,
+          icon: Icon(state.data == PlayerState.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+          label: Text(state.data == PlayerState.playing ? '暂停' : '播放语音'),
+        ),
+      );
 }
 
 class _FileChip extends StatelessWidget {

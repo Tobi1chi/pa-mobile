@@ -109,6 +109,29 @@ class HostApi {
 
   Uri fileUrl(Uri base, String id) => httpUrlFor(base, '/pa-app/files/${Uri.encodeComponent(id)}');
 
+  Future<Uri?> respondToCall(Uri base, String token, String key, {required bool answer}) async {
+    final res = await _client.post(httpUrlFor(base, '/pa-app/call'),
+        headers: {...authHeaders(token), 'content-type': 'application/json'},
+        body: jsonEncode({'key': key, 'answer': answer})).timeout(_timeout);
+    if (res.statusCode != 200) throw HostApiException(res.statusCode);
+    if (!answer) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final uri = Uri.tryParse(body['url'] as String? ?? '');
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw HostApiException(200, 'invalid call URL');
+    return uri;
+  }
+
+  Future<Uri> startCall(Uri base, String token) async {
+    final res = await _client.post(httpUrlFor(base, '/pa-app/call'),
+        headers: {...authHeaders(token), 'content-type': 'application/json'},
+        body: jsonEncode({'start': true})).timeout(_timeout);
+    if (res.statusCode != 200) throw HostApiException(res.statusCode);
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final url = Uri.tryParse(data['url'] as String? ?? '');
+    if (url == null || url.scheme != 'https' || url.host.isEmpty) throw HostApiException(200, 'invalid call URL');
+    return url;
+  }
+
   Future<Uint8List> download(Uri url, String token, {bool sendAuth = true}) async {
     final http.Response res;
     try {

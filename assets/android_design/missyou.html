@@ -1,0 +1,49 @@
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+@keyframes nmBob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-8px) rotate(3deg)}}
+@keyframes nmWave{0%,60%,100%{transform:rotate(0)}10%,30%{transform:rotate(18deg)}20%,40%{transform:rotate(-8deg)}}
+@keyframes nmSpin{to{transform:rotate(360deg)}}
+@keyframes nmGlow{0%,100%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
+</style>
+<div data-screen="MissYou" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(180deg,#FFE9F1 0%,#F3E9FF 45%,#FFF6EE 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#2A1F2D;display:flex;flex-direction:column;align-items:center;padding:56px 24px 48px">
+<div aria-hidden="true" data-region="0" style="position:absolute;left:-80px;top:-120px;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(255,170,205,.5) 0%,rgba(255,170,205,0) 70%)"></div>
+<div aria-hidden="true" data-region="1" style="position:absolute;right:-110px;top:220px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(190,170,255,.4) 0%,rgba(190,170,255,0) 70%)"></div>
+<div data-region="2" style="margin-top:82px;position:relative;width:200px;height:200px;display:flex;align-items:center;justify-content:center">
+<span aria-hidden="true" data-part="0" style="position:absolute;inset:-24px;border-radius:50%;background:radial-gradient(circle,rgba(255,170,205,.55) 0%,rgba(200,170,255,.25) 45%,rgba(255,255,255,0) 70%);animation:nmGlow 3s ease-in-out infinite"></span>
+<span aria-hidden="true" data-part="1" style="position:absolute;inset:6px;border-radius:50%;overflow:hidden;opacity:.85"><span style="position:absolute;inset:-30%;background:conic-gradient(from 0deg,#FF9DB8,#C9A8FF,#FFC79A,#FFB3D1,#FF9DB8);filter:blur(24px);animation:nmSpin 10s linear infinite"></span></span>
+<img alt="" data-part="2" src="illustration-1.png" style="position:relative;width:136px;height:136px;border-radius:42px;image-rendering:pixelated;box-shadow:0 0 0 4px #FFFFFF,0 18px 40px rgba(120,60,140,.28);animation:nmBob 3s ease-in-out infinite"/>
+<span aria-hidden="true" data-part="3" style="position:absolute;right:0;top:18px;height:36px;padding:0 12px;border-radius:18px 18px 18px 6px;background:#FFFFFF;box-shadow:0 8px 20px rgba(120,60,140,.18);font-size:15px;font-weight:600;display:flex;align-items:center;gap:4px"><svg aria-hidden="true" fill="#B0457A" height="14" style="transform-origin:50% 80%;animation:nmWave 2.4s ease-in-out infinite" viewbox="0 0 24 24" width="14"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.6 1.2 5.2 3 1.6-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"></path></svg><span style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">在干嘛呢</span></span>
+</div>
+<h1 data-region="3" style="position:relative;margin:28px 0 0;font-size:28px;line-height:36px;font-weight:600">猫猫</h1>
+<p data-region="4" style="position:relative;margin:8px 0 0;font-size:18px;line-height:26px;color:#5B4A60">想听听你今天怎么样</p>
+<div data-region="5" style="position:relative;margin-top:28px;align-self:stretch;display:flex;flex-direction:column;gap:8px">
+<div data-part="0" style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
+<span style="height:36px;padding:0 14px;border-radius:18px 18px 18px 6px;background:#FFFFFF;font-size:15px;display:flex;align-items:center;box-shadow:0 1px 2px rgba(120,60,140,.06),0 8px 20px rgba(120,60,140,.12)">今天累不累？</span>
+<span style="height:36px;padding:0 14px;border-radius:18px 18px 18px 6px;background:#FFFFFF;font-size:15px;display:flex;align-items:center;box-shadow:0 1px 2px rgba(120,60,140,.06),0 8px 20px rgba(120,60,140,.12)">晚饭吃了没？</span>
+</div>
+</div>
+<div data-region="6" style="flex:1"></div>
+<div data-region="7" style="position:relative;display:flex;gap:72px;align-items:flex-start">
+<div data-part="0" style="display:flex;flex-direction:column;align-items:center;gap:10px">
+<a aria-label="晚点说" data-target="Home" href="#" style="width:68px;height:68px;border-radius:34px;background:rgba(255,255,255,.85);color:#5B4A60;box-shadow:0 8px 20px rgba(120,60,140,.12);display:flex;align-items:center;justify-content:center">
+<svg aria-hidden="true" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24" width="24"><path d="M7 7l10 10M17 7 7 17"></path></svg>
+</a>
+<span style="font-size:14px;color:#5B4A60">晚点说</span>
+</div>
+<div data-part="1" style="display:flex;flex-direction:column;align-items:center;gap:10px">
+<a aria-label="接" data-target="Call" href="#" style="width:68px;height:68px;border-radius:34px;background:#2A1F2D;color:#FFFFFF;box-shadow:0 12px 26px rgba(42,31,45,.3);display:flex;align-items:center;justify-content:center">
+<svg aria-hidden="true" fill="none" height="26" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24" width="26"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg>
+</a>
+<span style="font-size:14px">接</span>
+</div>
+</div>
+<div data-region="8" style="position:relative;margin-top:24px;align-self:stretch;display:flex;flex-direction:column;align-items:center">
+<div data-part="0" style="display:flex;gap:8px;justify-content:center">
+<a data-target="Missed" href="#" style="height:34px;padding:0 14px;border-radius:17px;background:rgba(255,255,255,.85);color:#2A1F2D;font-size:14px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(120,60,140,.08)">在加班</a>
+<a data-target="Missed" href="#" style="height:34px;padding:0 14px;border-radius:17px;background:rgba(255,255,255,.85);color:#2A1F2D;font-size:14px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(120,60,140,.08)">在路上</a>
+<a data-target="Missed" href="#" style="height:34px;padding:0 14px;border-radius:17px;background:rgba(255,255,255,.85);color:#2A1F2D;font-size:14px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(120,60,140,.08)">跟朋友在外面</a>
+</div>
+</div>
+</div>

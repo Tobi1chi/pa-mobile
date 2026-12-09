@@ -66,10 +66,11 @@ int notificationIdFor(String key) {
 
 class LocalNotifier implements Notifier {
   final FlutterLocalNotificationsPlugin _p = FlutterLocalNotificationsPlugin();
+  Map<String, String?> sound = const {};
 
   static const _silent = AndroidNotificationChannel(
     'pa_silent',
-    '轻敲',
+    '通知',
     description: '她要你知道，今天内看就行（2 档，静默）',
     importance: Importance.low,
     playSound: false,
@@ -77,13 +78,13 @@ class LocalNotifier implements Notifier {
   );
   static const _ring = AndroidNotificationChannel(
     'pa_ring',
-    '叫你',
+    '提醒',
     description: '要你拍板的事，带按钮（3 档，响铃）',
     importance: Importance.high,
   );
   static const _call = AndroidNotificationChannel(
     'pa_call',
-    '急事来电',
+    '紧急',
     description: '几分钟内只有你能定的事（4 档，全屏）',
     importance: Importance.max,
   );
@@ -183,9 +184,14 @@ class LocalNotifier implements Notifier {
       NotifyForm.ring => _ring,
       _ => _call,
     };
+    final gentle = form == NotifyForm.call && !isApproval && item.deliver.callTone == 'gentle';
+    final soundGroup = gentle ? 'gentle' : form == NotifyForm.call ? '4' : form == NotifyForm.ring ? '3' : '2';
+    final tone = sound[soundGroup] ?? const {'4': 'alarm', 'gentle': 'chime', '3': 'bell', '2': 'silent'}[soundGroup]!;
+    final vibrate = sound['vibrate'] != 'false' && form != NotifyForm.silent;
+    final audible = tone != 'silent';
     final details = AndroidNotificationDetails(
-      channel.id,
-      channel.name,
+      '${channel.id}_${soundGroup}_${tone}_${vibrate ? 'v' : 'n'}',
+      gentle ? '主动来点' : channel.name,
       channelDescription: channel.description,
       importance: channel.importance,
       priority: switch (form) {
@@ -193,8 +199,10 @@ class LocalNotifier implements Notifier {
         NotifyForm.ring => Priority.high,
         _ => Priority.max,
       },
-      silent: form == NotifyForm.silent,
-      playSound: form != NotifyForm.silent,
+      silent: !audible && !vibrate,
+      playSound: audible,
+      sound: audible ? RawResourceAndroidNotificationSound('pa_$tone') : null,
+      enableVibration: vibrate,
       color: _accent,
       largeIcon: avatarPath != null ? FilePathAndroidBitmap(avatarPath) : null,
       styleInformation: BigTextStyleInformation(body),

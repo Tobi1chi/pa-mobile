@@ -5,12 +5,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/connection.dart';
 import '../net/host_api.dart';
+import '../net/openrayneo.dart';
 import '../net/ws_channel.dart';
 import '../notify/notifier.dart';
 import '../notify/tier_policy.dart';
@@ -104,7 +106,9 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   bool typing = false;
   int waiting = 0;
   bool foreground = true;
+  bool welcomePending = false;
   NotifyPrefs prefs = const NotifyPrefs();
+  final openRayneo = OpenRayneo();
 
   /// Why we're back on the pairing screen (4401 etc.).
   String? unpairedReason;
@@ -117,7 +121,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   ShowShare? pendingShare;
   NotificationTap? _pendingTap;
 
-  String get agentName => store.meta('agent.name') ?? '她';
+  String get agentName => store.meta('ui.agentName') ?? store.meta('agent.name') ?? '她';
   String? get avatarUrl => store.meta('agent.avatarUrl');
   bool get isOnline => connState.phase == ConnPhase.online;
   bool get isOffline => offlineSince != null || connState.phase == ConnPhase.stopped;
@@ -132,6 +136,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     store = await openStore();
     final p = store.meta('notify.prefs');
     if (p != null) prefs = NotifyPrefs.fromJson(jsonDecode(p) as Map<String, dynamic>);
+    refreshSoundPreferences();
     await notifier.init(_onNotificationTap);
     WidgetsBinding.instance.addObserver(this);
     final path = store.meta('agent.avatarPath');
@@ -152,6 +157,16 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       final first = await s.initial();
       if (first != null) _onShare(first);
     }
+  }
+
+  void refreshSoundPreferences() {
+    final local = notifier;
+    if (local is LocalNotifier) {
+      local.sound = {
+        for (final key in ['4', 'gentle', '3', '2', 'vibrate']) key: store.meta('ui.sound.$key'),
+      };
+    }
+    notifyListeners();
   }
 
   bool _disposed = false;
@@ -214,6 +229,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     await store.setMeta('agent.avatarUrl', res.agent.avatarUrl);
     await store.setMeta('notify.prefs', jsonEncode(prefs.toJson()));
     pairing = p;
+    welcomePending = true;
     unpairedReason = null;
     phase = AppPhase.paired;
     activity = null;
@@ -226,6 +242,11 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   }
 
   String get defaultDeviceName => platform == 'ios' ? '我的 iPhone' : '我的 Android 手机';
+
+  void finishWelcome() {
+    welcomePending = false;
+    notifyListeners();
+  }
 
   /// Forget the pairing on this phone. The host keeps its side until it is
   /// removed there (protocol v1 has no app-initiated unpair).
@@ -295,10 +316,50 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   Uri fileUrl(String id) => api.fileUrl(pairing!.baseUrl, id);
   Map<String, String> get authHeaders => pairing == null ? const {} : api.authHeaders(pairing!.token);
 
+  Future<Uri?> respondToCall(String key, {required bool answer}) async {
+    final paired = pairing;
+    if (paired == null) return null;
+    final url = await api.respondToCall(paired.baseUrl, paired.token, key, answer: answer);
+    await notifier.cancel(key);
+    return url;
+  }
+
+  Future<Uri?> startVoiceCall() async {
+    final paired = pairing;
+    return paired == null ? null : api.startCall(paired.baseUrl, paired.token);
+  }
+
+  Future<void> declineDesignedCall(String key, {required bool remind}) async {
+    final item = store.item(key);
+    if (item?.type != ItemType.deliver || item == null) return;
+    if (remind) {
+      await notifier.show(item, NotifyForm.ring, agentName: agentName, avatarPath: avatarPath);
+      return;
+    }
+    if (item.deliver.callExpiresAt == null) return;
+    await respondToCall(key, answer: false);
+    await store.setMeta('call.handled.$key', 'dismissed');
+  }
+
+  Future<Uint8List> downloadAttachment(String id) {
+    final paired = pairing!;
+    return api.download(api.fileUrl(paired.baseUrl, id), paired.token);
+  }
+
   Future<void> setPrefs(NotifyPrefs p) async {
     prefs = p;
     await store.setMeta('notify.prefs', jsonEncode(p.toJson()));
     notifyListeners();
+  }
+
+  Future<void> setUiPreference(String key, String? value) async {
+    await store.setMeta('ui.$key', value);
+    notifyListeners();
+  }
+
+  bool get gentleCallsPaused {
+    final until = DateTime.tryParse(store.meta('ui.pause-gentle-until') ?? '');
+    return until != null && clock.now().isBefore(until);
   }
 
   // ---- shares & notification taps ----------------------------------------
@@ -328,13 +389,25 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       _pendingTap = t;
       return;
     }
+    final item = store.item(t.key);
     if (t.buttonId != null) {
       unawaited(pressButton(t.key, t.buttonId!));
       unawaited(notifier.cancel(t.key));
-    } else if (t.isCall) {
-      _events.add(OpenCall(t.key));
+    } else if (t.isCall || (item?.type == ItemType.deliver && item?.deliver.callExpiresAt != null)) {
+      openCall(t.key);
     } else if (t.isApproval || store.item(t.key)?.isPendingApproval == true) {
       _events.add(OpenApproval(t.key));
+    }
+  }
+
+  void openCall(String key) {
+    final item = store.item(key);
+    if (item == null || item.type != ItemType.deliver) return;
+    final expiry = DateTime.tryParse(item.deliver.callExpiresAt ?? '');
+    if (expiry == null || clock.now().isBefore(expiry)) {
+      _events.add(OpenCall(key));
+    } else {
+      _events.add(const Toast('来电已结束'));
     }
   }
 
@@ -366,8 +439,22 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     if (frame is ApprovalStateFrame) unawaited(notifier.cancel(frame.key));
     if (res.isNew && frame is! ApprovalStateFrame) {
       final at = DateTime.tryParse(res.item.at);
-      final age = at == null ? Duration.zero : clock.now().difference(at);
-      final form = decideNotification(item: res.item, foreground: foreground, age: age, prefs: prefs);
+      final now = clock.now();
+      final age = at == null ? Duration.zero : now.difference(at);
+      final expiresAt = frame is DeliverFrame ? DateTime.tryParse(frame.callExpiresAt ?? '') : null;
+      final gentle = frame is DeliverFrame && expiresAt != null && frame.callTone != 'urgent';
+      final mutedGentle = gentle && (gentleCallsPaused || store.meta('ui.call-frequency') == '0');
+      if (mutedGentle) await store.setMeta('call.handled.${res.item.id}', 'quiet');
+      final form = mutedGentle || (expiresAt != null && !now.isBefore(expiresAt))
+          ? NotifyForm.none
+          : decideNotification(item: res.item, foreground: foreground, age: age, prefs: prefs);
+      if (Platform.isAndroid && !gentle && age < const Duration(minutes: 5) &&
+          (expiresAt == null || now.isBefore(expiresAt))) {
+        if (frame is ApprovalFrame) unawaited(_pushToGlasses(frame.title, frame.body, 3, now));
+        if (frame is DeliverFrame && frame.kind != DeliverKind.reply && frame.tier > 0) {
+          unawaited(_pushToGlasses(agentName, frame.text, frame.tier, now));
+        }
+      }
       if (form == NotifyForm.callInApp) {
         _events.add(OpenCall(res.item.id));
       } else if (form != NotifyForm.none) {
@@ -375,6 +462,18 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       }
     }
     if (frame is DeliverFrame) typing = false;
+    notifyListeners();
+  }
+
+  Future<void> _pushToGlasses(String title, String text, int tier, DateTime at) async {
+    if (!await openRayneo.push(title, text, tier)) return;
+    if (phase != AppPhase.paired) return;
+    final encoded = store.meta('rayneo.activity');
+    final entries = encoded == null ? <Object?>[] : jsonDecode(encoded) as List<dynamic>;
+    await store.setMeta('rayneo.activity', jsonEncode([
+      {'title': '已发往眼镜 · $title', 'at': at.toIso8601String()},
+      ...entries.take(49),
+    ]));
     notifyListeners();
   }
 

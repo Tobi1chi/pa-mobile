@@ -1,0 +1,59 @@
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+<div data-screen="Board" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:radial-gradient(circle 170px at 70px 30px,rgba(160,150,255,.42),rgba(160,150,255,0)),radial-gradient(circle 160px at 360px 180px,rgba(255,205,180,.42),rgba(255,205,180,0)),linear-gradient(180deg,#E4E2FF 0%,#EEECFF 22%,#F6F6FA 48%,#F6F6FA 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;gap:14px;padding:12px 16px 24px">
+<header data-region="0" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 4px">
+<a aria-label="返回" data-part="0" data-target="Home" href="#" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="20"><path d="m15 6-6 6 6 6"></path></svg>
+</a>
+<a aria-label="在电脑上打开" data-part="1" data-target="back" href="#" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center">
+<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24" width="20"><rect height="12" rx="2" width="18" x="3" y="4"></rect><path d="M8 20h8M12 16v4"></path></svg>
+</a>
+</header>
+<div data-region="1" style="padding:0 4px;display:flex;flex-direction:column">
+<h1 data-part="0" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px">看板</h1>
+<p data-part="1" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px;color:#7E7BA3">3 件在跟，1 件等你</p>
+</div>
+<div data-region="2" role="tablist" style="display:flex;gap:8px">
+<span aria-selected="true" data-part="0" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center">在跟 3</span>
+<span aria-selected="false" data-part="1" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center">等你 1</span>
+<span aria-selected="false" data-part="2" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center">本周做完 9</span>
+</div>
+<a data-region="3" data-target="Approval" href="#" style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;gap:12px;border:1px solid #F6E3C6">
+<div data-part="0" style="display:flex;align-items:center;gap:8px">
+<span style="flex:1;font-size:16px;font-weight:600">AAIF 北京 Meetup 报名</span>
+<span style="height:22px;padding:0 8px;border-radius:11px;background:#FFE9CC;color:#8A4B00;font-size:12px;font-weight:600;display:flex;align-items:center">等你</span>
+</div>
+<div data-part="1" style="display:flex;align-items:center;gap:6px">
+<span style="width:18px;height:18px;border-radius:9px;background:#34C759"></span><span style="flex:1;height:3px;border-radius:2px;background:#34C759"></span>
+<span style="width:18px;height:18px;border-radius:9px;background:#34C759"></span><span style="flex:1;height:3px;border-radius:2px;background:#F2C27F"></span>
+<span style="width:18px;height:18px;border-radius:9px;background:#FFFFFF;border:3px solid #F2A43A;box-sizing:border-box"></span><span style="flex:1;height:3px;border-radius:2px;background:#F0F0F5"></span>
+<span style="width:18px;height:18px;border-radius:9px;background:#F0F0F5"></span>
+</div>
+<div data-part="2" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));font-size:12px;color:#6E6F7E"><span>报名</span><span>审核</span><span style="color:#8A4B00;font-weight:600">补资料</span><span style="text-align:right">周六参加</span></div>
+<span data-part="3" style="font-size:14px;color:#4A4B5A">回信写好了，等你点头</span>
+</a>
+<div data-region="4" style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;gap:12px">
+<div data-part="0" style="display:flex;align-items:center;gap:8px">
+<span style="flex:1;font-size:16px;font-weight:600">周五去杭州</span>
+<span style="height:22px;padding:0 8px;border-radius:11px;background:#E8EAFF;color:#3E4BD0;font-size:12px;font-weight:600;display:flex;align-items:center">她在办</span>
+</div>
+<div data-part="1" style="display:flex;align-items:center;gap:6px">
+<span style="width:18px;height:18px;border-radius:9px;background:#34C759"></span><span style="flex:1;height:3px;border-radius:2px;background:#9AA2F0"></span>
+<span style="width:18px;height:18px;border-radius:9px;background:#FFFFFF;border:3px solid #5A55E8;box-sizing:border-box"></span><span style="flex:1;height:3px;border-radius:2px;background:#F0F0F5"></span>
+<span style="width:18px;height:18px;border-radius:9px;background:#F0F0F5"></span>
+</div>
+<div data-part="2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-size:12px;color:#6E6F7E"><span>查票</span><span style="text-align:center;color:#3E4BD0;font-weight:600">盯余票</span><span style="text-align:right">买票</span></div>
+<span data-part="3" style="font-size:14px;color:#4A4B5A">15:12 那班还有 23 张，你说开完会再定</span>
+</div>
+<div data-region="5" style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;gap:8px">
+<div data-part="0" style="display:flex;align-items:center;gap:8px">
+<span style="flex:1;font-size:16px;font-weight:600">和林工过清单</span>
+<span style="font-size:13px;color:#6E6F7E">周四 14:00</span>
+</div>
+<span data-part="1" style="font-size:14px;color:#4A4B5A">她准备了议程草稿，会前一小时发你</span>
+</div>
+<div data-region="6" style="flex:1"></div>
+</div>

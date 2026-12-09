@@ -339,6 +339,10 @@ class DeliverFrame extends SeqFrame {
     this.attachments = const [],
     this.replyTo,
     this.topic,
+    this.callExpiresAt,
+    this.callTone,
+    this.opener,
+    this.questions = const [],
   });
   @override
   final int seq;
@@ -352,6 +356,10 @@ class DeliverFrame extends SeqFrame {
   final String? replyTo;
   final String? topic;
   final String at;
+  final String? callExpiresAt;
+  final String? callTone;
+  final String? opener;
+  final List<String> questions;
   @override
   String get type => 'deliver';
   @override
@@ -366,6 +374,10 @@ class DeliverFrame extends SeqFrame {
         if (attachments.isNotEmpty) 'attachments': attachments.map((a) => a.toJson()).toList(),
         if (replyTo != null) 'replyTo': replyTo,
         if (topic != null) 'topic': topic,
+        if (callExpiresAt != null) 'callExpiresAt': callExpiresAt,
+        if (callTone != null) 'callTone': callTone,
+        if (opener != null) 'opener': opener,
+        if (questions.isNotEmpty) 'questions': questions,
         'at': at,
       };
   factory DeliverFrame.fromJson(Map<String, dynamic> j) => DeliverFrame(
@@ -382,6 +394,10 @@ class DeliverFrame extends SeqFrame {
         attachments: _list(j, 'attachments').map(Attachment.fromJson).toList(),
         replyTo: _optStr(j, 'replyTo'),
         topic: _optStr(j, 'topic'),
+        callExpiresAt: _optStr(j, 'callExpiresAt'),
+        callTone: _optStr(j, 'callTone'),
+        opener: _optStr(j, 'opener'),
+        questions: _list(j, 'questions').whereType<String>().take(2).toList(),
         at: _optStr(j, 'at') ?? '',
       );
 }

@@ -1,12 +1,16 @@
 package dev.paopen.pa_mobile
 
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var channel: MethodChannel? = null
     private var initialShare: Future<Map<String, Any?>?>? = null
+    private var tonePlayer: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +62,24 @@ class MainActivity : FlutterActivity() {
             }
         }
         channel = ch
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paopen.pa_mobile/settings")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "battery" -> {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        result.success(null)
+                    }
+                    "previewTone" -> {
+                        playTone(call.arguments as String)
+                        result.success(null)
+                    }
+                    "icon" -> {
+                        switchIcon(call.arguments as Int)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -69,8 +92,34 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        tonePlayer?.release()
         io.shutdown()
         super.onDestroy()
+    }
+
+    private fun playTone(tone: String) {
+        tonePlayer?.release()
+        tonePlayer = null
+        val resource = when (tone) {
+            "alarm" -> R.raw.pa_alarm
+            "chime" -> R.raw.pa_chime
+            "bell" -> R.raw.pa_bell
+            "xylophone" -> R.raw.pa_xylophone
+            "purr" -> R.raw.pa_purr
+            else -> return
+        }
+        tonePlayer = MediaPlayer.create(this, resource)?.also { it.start() }
+    }
+
+    private fun switchIcon(index: Int) {
+        val names = listOf("DefaultIcon", "NightIcon", "MinimalIcon")
+        if (index !in names.indices) return
+        val selected = names[index]
+        fun state(name: String, value: Int) = packageManager.setComponentEnabledSetting(
+            ComponentName(this, "dev.paopen.pa_mobile.$name"), value, PackageManager.DONT_KILL_APP,
+        )
+        state(selected, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+        names.filter { it != selected }.forEach { state(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
     }
 
     private fun isShare(intent: Intent?): Boolean =

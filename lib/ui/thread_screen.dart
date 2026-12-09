@@ -6,10 +6,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../net/connection.dart';
 import '../state/pa_controller.dart';
 import '../util/mime.dart';
+import '../util/uuid.dart';
 import 'app.dart';
 import 'approval_sheet.dart';
 import 'format.dart';
@@ -340,6 +342,9 @@ class ComposerState extends State<Composer> {
   final List<OutgoingFile> _files = [];
   (String, String)? _replyTo;
   bool _sending = false;
+  AudioRecorder? _recorder;
+  bool _recording = false;
+  bool _recordBusy = false;
 
   @override
   void initState() {
@@ -362,6 +367,8 @@ class ComposerState extends State<Composer> {
     ComposerFill.target.removeListener(_onFillRequest);
     _text.dispose();
     _focus.dispose();
+    final recorder = _recorder;
+    if (recorder != null) unawaited(recorder.dispose());
     super.dispose();
   }
 
@@ -374,6 +381,33 @@ class ComposerState extends State<Composer> {
   }
 
   bool get _hasContent => _text.text.trim().isNotEmpty || _files.isNotEmpty;
+
+  Future<void> _recordVoice() async {
+    if (_recordBusy) return;
+    final recorder = _recorder ??= AudioRecorder();
+    setState(() => _recordBusy = true);
+    try {
+      if (_recording) {
+        final path = await recorder.stop();
+        if (!mounted) return;
+        setState(() {
+          _recording = false;
+          if (path != null) _files.add(OutgoingFile(path: path, mime: 'audio/mp4', name: '语音消息.m4a'));
+        });
+      } else if (await recorder.hasPermission()) {
+        final dir = await getTemporaryDirectory();
+        if (!mounted) return;
+        await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1), path: '${dir.path}/${uuidV4()}.m4a');
+        if (mounted) setState(() => _recording = true);
+      } else {
+        throw StateError('microphone unavailable');
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法录音，请检查麦克风权限')));
+    } finally {
+      if (mounted) setState(() => _recordBusy = false);
+    }
+  }
 
   Future<void> _send() async {
     if (!_hasContent || _sending) return;
@@ -516,7 +550,16 @@ class ComposerState extends State<Composer> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (_hasContent)
+              if (_recording)
+                RoundIconButton(
+                  icon: Icons.stop_rounded,
+                  label: '结束录音',
+                  bg: Pa.ink,
+                  fg: Colors.white,
+                  shadow: false,
+                  onTap: _recordBusy ? null : _recordVoice,
+                )
+              else if (_hasContent)
                 RoundIconButton(
                   icon: _sending ? Icons.more_horiz_rounded : Icons.arrow_upward_rounded,
                   label: '发送',
@@ -526,16 +569,13 @@ class ComposerState extends State<Composer> {
                   onTap: _sending ? null : _send,
                 )
               else
-                const Tooltip(
-                  message: '语音通话还没开放',
-                  child: RoundIconButton(
-                    icon: Icons.graphic_eq_rounded,
-                    label: '给她打电话（还没开放）',
-                    bg: Color(0xFFE2E2EA),
-                    fg: Pa.placeholder,
-                    shadow: false,
-                    onTap: null,
-                  ),
+                RoundIconButton(
+                  icon: Icons.mic_none_rounded,
+                  label: '录制语音',
+                  bg: Pa.fill,
+                  fg: Pa.ink,
+                  shadow: false,
+                  onTap: _recordBusy ? null : _recordVoice,
                 ),
             ],
           ),

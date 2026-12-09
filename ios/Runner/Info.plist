@@ -6,6 +6,8 @@
 	<string>扫电脑上的配对二维码</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>选图片发给她</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>录制发给 PA 的语音消息</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
