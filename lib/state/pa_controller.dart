@@ -13,7 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import '../net/connection.dart';
 import '../net/host_api.dart';
 import '../net/openrayneo.dart';
+import '../net/remote_transport.dart';
 import '../net/ws_channel.dart';
+import '../notify/android_sync.dart';
 import '../notify/notifier.dart';
 import '../notify/tier_policy.dart';
 import '../protocol/frames.dart';
@@ -50,6 +52,10 @@ class Toast extends UiEvent {
   final String message;
 }
 
+class ActivityDetached extends UiEvent {
+  const ActivityDetached();
+}
+
 /// A local file the user is about to send.
 class OutgoingFile {
   const OutgoingFile({required this.path, required this.mime, this.name, this.size});
@@ -76,12 +82,14 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     this.supportDir,
     this.platform = 'android',
     this.connectionFactory,
+    this.androidSync,
   });
 
   final CredentialStore credentials;
   final Future<ThreadStore> Function() openStore;
   final HostApi api;
   final Notifier notifier;
+  final AndroidSync? androidSync;
   final ShareChannel? share;
   final WsConnector? connector;
 
@@ -96,6 +104,8 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   Pairing? pairing;
   late ThreadStore store;
   Connection? _conn;
+  RemoteTunnel? _tunnel;
+  Future<RemoteTunnel>? _openingTunnel;
   ConnSnapshot connState = const ConnSnapshot(phase: ConnPhase.idle);
 
   /// Set while we can't reach the host; cleared on welcome.
@@ -120,6 +130,18 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   /// Share that arrived before the UI was ready.
   ShowShare? pendingShare;
   NotificationTap? _pendingTap;
+  bool _ready = false;
+  final _submittingApprovals = <String>{};
+
+  /// Days since this phone was paired (1-based), falling back to the oldest
+  /// item for installs paired before the date was recorded.
+  int? get daysTogether {
+    final since = DateTime.tryParse(store.meta('pair.since') ?? '') ?? store.items.firstOrNull?.time;
+    if (since == null) return null;
+    final now = DateTime.now();
+    final a = DateTime(since.toLocal().year, since.toLocal().month, since.toLocal().day);
+    return DateTime(now.year, now.month, now.day).difference(a).inDays + 1;
+  }
 
   String get agentName => store.meta('ui.agentName') ?? store.meta('agent.name') ?? '她';
   String? get avatarUrl => store.meta('agent.avatarUrl');
@@ -133,30 +155,59 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   // ---- lifecycle ---------------------------------------------------------
 
   Future<void> init() async {
+    androidSync?.init(
+      activityReady: () {
+        if (_ready) unawaited(_readActivityInputs());
+      },
+      activityDetached: () {
+        _events.add(const ActivityDetached());
+      },
+    );
+    if (androidSync != null) {
+      foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    }
+    WidgetsBinding.instance.addObserver(this);
     store = await openStore();
     final p = store.meta('notify.prefs');
     if (p != null) prefs = NotifyPrefs.fromJson(jsonDecode(p) as Map<String, dynamic>);
     refreshSoundPreferences();
     await notifier.init(_onNotificationTap);
-    WidgetsBinding.instance.addObserver(this);
     final path = store.meta('agent.avatarPath');
     if (path != null && File(path).existsSync()) avatarPath = path;
 
     pairing = await credentials.load();
     phase = pairing == null ? AppPhase.unpaired : AppPhase.paired;
     notifyListeners();
-    if (pairing != null) _startConnection();
-
-    final tap = await notifier.launchTap();
-    if (tap != null) _onNotificationTap(tap);
+    if (pairing != null) {
+      _startConnection();
+    } else {
+      _syncService();
+    }
 
     final s = share;
     if (s != null) {
       s.init();
       s.shares.listen(_onShare);
-      final first = await s.initial();
-      if (first != null) _onShare(first);
     }
+    _ready = true;
+    await _readActivityInputs();
+  }
+
+  Future<void> _readActivityInputs() async {
+    final sync = androidSync;
+    if (sync != null) {
+      await sync.consumeNotification();
+    } else {
+      final tap = await notifier.launchTap();
+      if (tap != null) _onNotificationTap(tap);
+    }
+    final first = await share?.initial();
+    if (first != null) _onShare(first);
+  }
+
+  void _syncService() {
+    final p = pairing;
+    unawaited(androidSync?.connection(p?.baseUrl.host, connState.phase));
   }
 
   void refreshSoundPreferences() {
@@ -181,6 +232,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _conn?.stop();
+    unawaited(_tunnel?.close());
     _events.close();
     super.dispose();
   }
@@ -190,18 +242,56 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     final fg = state == AppLifecycleState.resumed;
     if (fg == foreground) return;
     foreground = fg;
-    if (fg) _conn?.retryNow();
+    if (fg && connState.phase == ConnPhase.waiting) _conn?.retryNow();
     notifyListeners();
   }
 
   void _startConnection() {
     final p = pairing!;
     final cfg = ConnectionConfig(baseUrl: p.baseUrl, token: p.token, device: p.device);
+    final effectiveConnector = connector ?? (p.remote == null ? null : _remoteWsConnector(p));
     _conn = connectionFactory?.call(cfg, this) ??
-        Connection(config: cfg, delegate: this, connector: connector, log: (s) => debugPrint('[conn] $s'));
+        Connection(config: cfg, delegate: this, connector: effectiveConnector, log: (s) => debugPrint('[conn] $s'));
     _everOnline = false;
     _conn!.start();
   }
+
+  /// Active encrypted Noise IK control tunnel when paired via pa-remote.
+  RemoteTunnel? get remoteTunnel => _tunnel != null && !_tunnel!.isClosed ? _tunnel : null;
+
+  /// Ensures a live Noise IK tunnel exists for on-demand WebRTC media sessions.
+  Future<RemoteTunnel> ensureRemoteTunnel() async {
+    final existing = remoteTunnel;
+    if (existing != null) return existing;
+    final p = pairing;
+    if (_disposed || p == null || p.remote == null) {
+      throw StateError('当前设备未通过 pa-remote 配对');
+    }
+    return _openingTunnel ??= _connectTunnel(p).whenComplete(() {
+      if (identical(pairing, p)) _openingTunnel = null;
+    });
+  }
+
+  Future<RemoteTunnel> _connectTunnel(Pairing p) async {
+    final kp = await credentials.clientNoiseKeypair();
+    final tunnel = await RemoteTunnel.connect(
+      endpoint: p.remote!,
+      deviceId: p.device.id,
+      clientKeypair: kp,
+    );
+    if (_disposed || !identical(pairing, p)) {
+      await tunnel.close();
+      throw StateError('配对已变更');
+    }
+    _tunnel = tunnel;
+    return tunnel;
+  }
+
+  WsConnector _remoteWsConnector(Pairing p) => (Uri _) async {
+        if (!identical(pairing, p)) throw StateError('配对已变更');
+        final tunnel = await ensureRemoteTunnel();
+        return tunnel.openWebSocket('/pa-app/ws');
+      };
 
   Future<void> retry() async {
     if (connState.phase == ConnPhase.stopped && connState.stopReason == StopReason.replaced) {
@@ -213,6 +303,25 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   // ---- pairing -----------------------------------------------------------
 
+  Future<void> pairWithTarget(PairTarget target, {String? deviceName}) async {
+    if (target.remote != null) {
+      await pairWithRemote(target.remote!, target.code, deviceName: deviceName);
+    } else {
+      await pairWith(target.baseUrl, target.code, deviceName: deviceName);
+    }
+  }
+
+  Future<void> pairWithRemote(RemoteEndpoint remote, String code, {String? deviceName}) async {
+    final device = DeviceInfo(
+      id: await credentials.deviceId(),
+      name: (deviceName == null || deviceName.trim().isEmpty) ? defaultDeviceName : deviceName.trim(),
+      platform: platform,
+    );
+    final kp = await credentials.clientNoiseKeypair();
+    final res = await api.pairRemote(remote, code, device, clientKeypair: kp);
+    await _finishPairing(Pairing(baseUrl: remote.preferredBaseUrl, token: res.token, device: device, remote: remote), res);
+  }
+
   Future<void> pairWith(Uri base, String code, {String? deviceName}) async {
     final device = DeviceInfo(
       id: await credentials.deviceId(),
@@ -220,14 +329,23 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       platform: platform,
     );
     final res = await api.pair(base, code, device);
+    await _finishPairing(Pairing(baseUrl: base, token: res.token, device: device), res);
+  }
+
+  Future<void> _finishPairing(Pairing p, PairResult res) async {
+    pairing = null;
+    _openingTunnel = null;
     await _conn?.stop();
+    await _conn?.idle;
+    await _tunnel?.close();
+    _tunnel = null;
     await store.clear();
     await notifier.cancelAll();
-    final p = Pairing(baseUrl: base, token: res.token, device: device);
     await credentials.save(p);
     await store.setMeta('agent.name', res.agent.name);
     await store.setMeta('agent.avatarUrl', res.agent.avatarUrl);
     await store.setMeta('notify.prefs', jsonEncode(prefs.toJson()));
+    await store.setMeta('pair.since', DateTime.now().toUtc().toIso8601String());
     pairing = p;
     welcomePending = true;
     unpairedReason = null;
@@ -251,13 +369,21 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   /// Forget the pairing on this phone. The host keeps its side until it is
   /// removed there (protocol v1 has no app-initiated unpair).
   Future<void> unpair({String? reason}) async {
-    await _conn?.stop();
+    if (pairing == null) return;
+    pairing = null;
+    _openingTunnel = null;
+    _syncService();
+    await androidSync?.clearSignals();
+    final connection = _conn;
     _conn = null;
+    await _tunnel?.close();
+    _tunnel = null;
+    await connection?.stop();
+    await connection?.idle;
     await credentials.clear();
     await store.clear();
     await notifier.cancelAll();
     avatarPath = null;
-    pairing = null;
     unpairedReason = reason;
     activity = null;
     typing = false;
@@ -274,6 +400,9 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     final p = pairing;
     if (p == null) throw SendException('还没配对');
     if (text.trim().isEmpty && files.isEmpty) return;
+    if (files.isNotEmpty && !isOnline) {
+      throw SendException('附件需要连接主机后发送，草稿已保留');
+    }
     final attachments = <Attachment>[];
     final local = <String, String>{};
     for (final f in files) {
@@ -281,15 +410,22 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       final String id;
       try {
         final bytes = await file.readAsBytes();
-        id = await api.uploadFile(p.baseUrl, p.token, bytes, mime: f.mime, name: f.name);
+        id = p.remote != null
+            ? await api.uploadFileViaTunnel(await ensureRemoteTunnel(), p.token, bytes, mime: f.mime, name: f.name)
+            : await api.uploadFile(p.baseUrl, p.token, bytes, mime: f.mime, name: f.name);
         attachments.add(Attachment(id: id, kind: f.kind, mime: f.mime, name: f.name, size: f.size ?? bytes.length));
       } on HostApiException catch (e) {
         throw SendException(e.unauthorized ? '配对失效了' : '附件传不上去，连上主机再试');
       } on FileSystemException {
         throw SendException('读不了这个文件');
+      } on IOException {
+        throw SendException('附件传不上去，连上主机再试');
+      } on TimeoutException {
+        throw SendException('附件发送超时，稍后再试');
       }
       local[id] = f.path;
     }
+    if (!identical(pairing, p)) throw SendException('配对已变更，请重新发送');
     final m = MessageFrame(clientId: uuidV4(), text: text.trim(), attachments: attachments, replyTo: replyTo, topic: topic);
     await store.addOutgoing(m, localPaths: local);
     _conn?.sendClientFrame(m);
@@ -298,8 +434,25 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   /// A button on a deliver / approval was pressed (in the app or on a notification).
   Future<void> pressButton(String key, String buttonId) async {
+    if (pairing == null) return;
+    final item = store.item(key);
+    final approval = item?.type == ItemType.approval;
+    if (approval) {
+      final expiry = DateTime.tryParse(item!.approval.expiresAt ?? '');
+      if (!item.isPendingApproval) return;
+      if (expiry != null && !clock.now().isBefore(expiry)) {
+        if (foreground) _events.add(const Toast('审批已过期'));
+        notifyListeners();
+        return;
+      }
+      if (item.chosenButton != null || !_submittingApprovals.add(key)) return;
+    }
     final a = ActionFrame(clientId: uuidV4(), key: key, buttonId: buttonId);
-    await store.addAction(a);
+    try {
+      await store.addAction(a);
+    } finally {
+      if (approval) _submittingApprovals.remove(key);
+    }
     _conn?.sendClientFrame(a);
     notifyListeners();
   }
@@ -319,31 +472,88 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   Future<Uri?> respondToCall(String key, {required bool answer}) async {
     final paired = pairing;
     if (paired == null) return null;
-    final url = await api.respondToCall(paired.baseUrl, paired.token, key, answer: answer);
+    final url = paired.remote == null
+        ? await api.respondToCall(paired.baseUrl, paired.token, key, answer: answer)
+        : await api.respondToCallViaTunnel(await ensureRemoteTunnel(), paired.token, key, answer: answer);
     await notifier.cancel(key);
     return url;
   }
 
-  Future<Uri?> startVoiceCall() async {
-    final paired = pairing;
-    return paired == null ? null : api.startCall(paired.baseUrl, paired.token);
+  Future<String> callTicket(String? callKey) async {
+    final p = pairing;
+    if (p?.remote == null) throw const HostApiException(503);
+    final uri = callKey == null
+        ? await api.startCallViaTunnel(await ensureRemoteTunnel(), p!.token)
+        : await respondToCall(callKey, answer: true);
+    final ticket = uri == null ? null : Uri.splitQueryString(uri.fragment)['token'];
+    if (ticket == null || ticket.isEmpty || !identical(pairing, p)) throw const HostApiException(409);
+    if (callKey != null) await store.setMeta('call.handled.$callKey', 'answered');
+    return ticket;
   }
 
-  Future<void> declineDesignedCall(String key, {required bool remind}) async {
-    final item = store.item(key);
-    if (item?.type != ItemType.deliver || item == null) return;
-    if (remind) {
-      await notifier.show(item, NotifyForm.ring, agentName: agentName, avatarPath: avatarPath);
-      return;
-    }
-    if (item.deliver.callExpiresAt == null) return;
-    await respondToCall(key, answer: false);
-    await store.setMeta('call.handled.$key', 'dismissed');
-  }
-
-  Future<Uint8List> downloadAttachment(String id) {
+  Future<Uint8List> downloadAttachment(String id) async {
     final paired = pairing!;
+    if (paired.remote != null) {
+      return api.downloadViaTunnel(await ensureRemoteTunnel(), '/pa-app/files/${Uri.encodeComponent(id)}', paired.token);
+    }
     return api.download(api.fileUrl(paired.baseUrl, id), paired.token);
+  }
+
+  Future<Map<String, dynamic>> loadMobileDashboard() async {
+    return mobileData('/pa-app/mobile/dashboard', cacheKey: 'host.dashboard');
+  }
+
+  Future<Map<String, dynamic>> mobileData(
+    String path, {
+    Map<String, Object?>? values,
+    String? cacheKey,
+  }) async {
+    final bytes = await mobileRequest(path, bytes: values == null ? null : Uint8List.fromList(utf8.encode(jsonEncode(values))));
+    final raw = utf8.decode(bytes);
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    if (cacheKey != null) await store.setMeta(cacheKey, raw);
+    return data;
+  }
+
+  Future<Uint8List> mobileRequest(String path, {Uint8List? bytes}) async {
+    final p = pairing;
+    if (p == null || p.remote == null) throw const HostApiException(503, '需要 pa-remote 配对');
+    if (!isOnline) throw const HostApiException(0);
+    final response = await (await ensureRemoteTunnel()).request(
+      bytes == null ? 'GET' : 'POST', path,
+      headers: {...api.authHeaders(p.token), if (bytes != null) 'content-type': 'application/json'}, body: bytes,
+    );
+    if (!identical(pairing, p)) throw const HostApiException(401);
+    if (response.status != 200) throw HostApiException(response.status);
+    return response.body;
+  }
+
+  Map<String, dynamic>? get cachedMobileDashboard {
+    return cachedMobileData('host.dashboard');
+  }
+
+  Map<String, dynamic>? cachedMobileData(String key) {
+    final raw = store.meta(key);
+    return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Future<void> syncMobileIdentity({String? name, Uint8List? image}) async {
+    final connected = pairing;
+    final old = store.meta('identity.avatar');
+    final Map<String, dynamic> identity;
+    if (image != null) {
+      final data = await mobileRequest('/pa-app/mobile/avatar', bytes: image);
+      identity = jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
+    } else {
+      identity = await mobileData('/pa-app/mobile/identity', values: name == null ? null : {'name': name});
+    }
+    if (!identical(connected, pairing)) return;
+    final remoteName = identity['name'] as String;
+    await store.setMeta('ui.agentName', remoteName);
+    final url = identity['avatarUrl'] as String?;
+    await store.setMeta('identity.avatar', url);
+    if (url != null && (old != url || avatarPath == null)) await _refreshAvatar(url: url);
+    notifyListeners();
   }
 
   Future<void> setPrefs(NotifyPrefs p) async {
@@ -386,27 +596,40 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   void _onNotificationTap(NotificationTap t) {
     if (phase != AppPhase.paired) {
-      _pendingTap = t;
+      if (phase == AppPhase.loading) _pendingTap = t;
+      if (t.isCall && phase != AppPhase.loading) unawaited(androidSync?.clearCallWindow());
       return;
     }
     final item = store.item(t.key);
+    if (item == null) {
+      if (t.isCall) unawaited(androidSync?.clearCallWindow());
+      return;
+    }
     if (t.buttonId != null) {
+      final buttons = item.type == ItemType.approval
+          ? item.approval.buttons
+          : item.type == ItemType.deliver ? item.deliver.buttons : const <FrameButton>[];
+      if (!buttons.any((button) => button.id == t.buttonId)) return;
       unawaited(pressButton(t.key, t.buttonId!));
-      unawaited(notifier.cancel(t.key));
-    } else if (t.isCall || (item?.type == ItemType.deliver && item?.deliver.callExpiresAt != null)) {
+      if (item.type != ItemType.approval) unawaited(notifier.cancel(t.key));
+    } else if (t.isCall || (item.type == ItemType.deliver && item.deliver.callExpiresAt != null)) {
       openCall(t.key);
-    } else if (t.isApproval || store.item(t.key)?.isPendingApproval == true) {
+    } else if (item.type == ItemType.approval) {
       _events.add(OpenApproval(t.key));
     }
   }
 
   void openCall(String key) {
     final item = store.item(key);
-    if (item == null || item.type != ItemType.deliver) return;
+    if (item == null || item.type != ItemType.deliver || store.meta('call.handled.$key') != null) {
+      unawaited(androidSync?.clearCallWindow());
+      return;
+    }
     final expiry = DateTime.tryParse(item.deliver.callExpiresAt ?? '');
     if (expiry == null || clock.now().isBefore(expiry)) {
       _events.add(OpenCall(key));
     } else {
+      unawaited(androidSync?.clearCallWindow());
       _events.add(const Toast('来电已结束'));
     }
   }
@@ -494,7 +717,9 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     final oldUrl = avatarUrl;
     unawaited(store.setMeta('agent.name', frame.agent.name));
     unawaited(store.setMeta('agent.avatarUrl', frame.agent.avatarUrl));
-    if (oldUrl != frame.agent.avatarUrl || avatarPath == null) unawaited(_refreshAvatar(url: frame.agent.avatarUrl));
+    if (store.meta('identity.avatar') == null && (oldUrl != frame.agent.avatarUrl || avatarPath == null)) {
+      unawaited(_refreshAvatar(url: frame.agent.avatarUrl));
+    }
   }
 
   @override
@@ -513,15 +738,19 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   @override
   void stateChanged(ConnSnapshot s) {
+    final previousPhase = connState.phase;
     connState = s;
+    if (previousPhase != s.phase) _syncService();
     switch (s.phase) {
       case ConnPhase.online:
         _everOnline = true;
         offlineSince = null;
       case ConnPhase.waiting:
+        unawaited(_tunnel?.close());
         offlineSince ??= clock.now();
         typing = false;
       case ConnPhase.stopped:
+        unawaited(_tunnel?.close());
         offlineSince ??= clock.now();
         typing = false;
         if (s.stopReason == StopReason.unauthorized) {
@@ -542,7 +771,16 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     if (p == null || dirFn == null) return;
     final target = resolveAvatarUrl(p.baseUrl, url ?? avatarUrl ?? '');
     try {
-      final bytes = await api.download(target, p.token, sendAuth: sameOrigin(target, p.baseUrl));
+      final Uint8List bytes;
+      if (p.remote != null) {
+        if (target.path != '/pa-app/avatar' && target.path != '/pa-app/mobile/avatar') return;
+        bytes = await api.downloadViaTunnel(
+          await ensureRemoteTunnel(), '${target.path}${target.hasQuery ? '?${target.query}' : ''}', p.token,
+        );
+      } else {
+        bytes = await api.download(target, p.token, sendAuth: sameOrigin(target, p.baseUrl));
+      }
+      if (!identical(pairing, p)) return;
       final dir = await dirFn();
       final file = File('${dir.path}/avatar-${notificationIdFor(target.toString())}.png');
       await file.writeAsBytes(bytes, flush: true);

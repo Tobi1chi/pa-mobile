@@ -1,0 +1,152 @@
+{
+  "step": 21,
+  "topology": "pipeline",
+  "nodes": [
+    {
+      "id": "entry_input",
+      "label": "配对与会话恢复",
+      "status": "solid",
+      "type": "port",
+      "spec": "扫码或手输完成配对，保存设备身份并恢复单一对话。连接断开、权限拒绝和设备失效各有入口与回退。",
+      "file_path": [
+        "lib/net/connection.dart",
+        "lib/ui/pair_screen.dart",
+        "lib/protocol/pair_uri.dart",
+        "lib/net/noise_ik.dart",
+        "lib/net/remote_transport.dart"
+      ],
+      "last_tag": "",
+      "impl": "built",
+      "verify": {
+        "level": "api",
+        "date": "2026-12-10"
+      },
+      "refs": [
+        "docs/ux/mobile-contracts.md#配对与同步"
+      ]
+    },
+    {
+      "id": "core_transform",
+      "label": "单一对话和任务状态",
+      "status": "solid",
+      "type": "port",
+      "spec": "将已同步消息、任务、审批、通知与来电投影到对话、看板和系统提醒。浏览器与记忆界面使用各自主机状态。",
+      "file_path": [
+        "lib/ui/theme.dart",
+        "lib/ui/pa_selectors.dart",
+        "lib/ui/thread_screen.dart",
+        "lib/ui/widgets/common.dart",
+        "lib/ui/widgets/messages.dart",
+        "lib/ui/app.dart",
+        "lib/notify/android_sync.dart",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/PaSyncService.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/PaRuntime.kt"
+      ],
+      "last_tag": "",
+      "refs": [
+        "docs/ux/mobile-contracts.md#对话分享与语音消息",
+        "docs/ux/mobile-contracts.md#触达与审批",
+        "docs/ux/mobile-contracts.md#看板事件与活动"
+      ],
+      "impl": "building",
+      "verify": {
+        "level": "unit",
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "final_output",
+      "label": "回执与持续同步",
+      "status": "solid",
+      "type": "port",
+      "spec": "收到主机确认后更新单一对话、看板和活动记录，离线显示已知状态。各端入口使用同一业务 ID，电话和扩展使用各自真实结果。",
+      "file_path": "",
+      "last_tag": "",
+      "refs": [
+        "docs/ux/mobile-contracts.md#开发与验收单元",
+        "docs/ux/mobile-contracts.md#看板事件与活动"
+      ]
+    },
+    {
+      "id": "user_intent",
+      "label": "用户响应与设备交互",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "处理用户输入、审批、通话、浏览器观看与接管、记忆管理、采集设置、外观和眼镜权限。",
+      "file_path": [
+        "lib/media/browser_media.dart",
+        "lib/media/pa_remote_browser_port.dart",
+        "lib/ui/browser_takeover_screen.dart",
+        "lib/media/call_media.dart",
+        "lib/media/pa_remote_call_port.dart",
+        "lib/ui/native_call_screen.dart",
+        "lib/ui/menu_sheet.dart",
+        "lib/ui/call_screen.dart"
+      ],
+      "last_tag": "",
+      "refs": [
+        "docs/ux/mobile-contracts.md#来电及实时通话",
+        "docs/ux/mobile-contracts.md#浏览器观看与接管",
+        "docs/ux/mobile-contracts.md#设置外观与声音",
+        "docs/ux/mobile-contracts.md#OpenRayneo 扩展"
+      ],
+      "impl": "building",
+      "verify": {
+        "level": "api",
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "service_dispatch",
+      "label": "配对网关与宿主服务",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "用设备身份将操作交给主 PA 或数据所属服务。持久化消息序列与审批应答。浏览器、记忆和扩展动作分别遵循所属服务的状态和权限。",
+      "file_path": [
+        "lib/net/host_api.dart",
+        "lib/state/pa_controller.dart",
+        "lib/ui/dashboard_screen.dart",
+        "lib/ui/personal_settings_screen.dart",
+        "lib/ui/memory_screen.dart",
+        "lib/ui/device_signals_screen.dart",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/DeviceSignals.kt"
+      ],
+      "last_tag": "",
+      "refs": [
+        "docs/ux/mobile-contracts.md#浏览器观看与接管",
+        "docs/ux/mobile-contracts.md#隐私与记忆",
+        "docs/ux/mobile-contracts.md#手机采集",
+        "docs/ux/mobile-contracts.md#看板事件与活动"
+      ],
+      "impl": "building",
+      "verify": {
+        "level": "api",
+        "date": "2026-12-10"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "已配对设备身份、连接状态与到达设备的游标"
+    },
+    {
+      "from": "core_transform",
+      "to": "user_intent",
+      "contract": "当前状态、业务 ID、可执行入口与权限"
+    },
+    {
+      "from": "user_intent",
+      "to": "service_dispatch",
+      "contract": "用户动作、设备身份、稳定对象 ID 与去重标识"
+    },
+    {
+      "from": "service_dispatch",
+      "to": "final_output",
+      "contract": "由主机确认的操作结果、同步游标与可恢复状态"
+    }
+  ]
+}

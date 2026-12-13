@@ -28,3 +28,11 @@ String duration(Duration d) {
   if (d.inHours < 24) return '${d.inHours} 小时';
   return '${d.inDays} 天';
 }
+
+/// Greeting for the big title: 早上好 / 中午好 / 下午好 / 晚上好.
+String greeting(DateTime now) => switch (now.hour) {
+      >= 5 && < 11 => '早上好',
+      >= 11 && < 13 => '中午好',
+      >= 13 && < 18 => '下午好',
+      _ => '晚上好',
+    };

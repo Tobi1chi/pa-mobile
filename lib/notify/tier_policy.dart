@@ -1,6 +1,8 @@
 // Which local notification a stored frame gets (docs/ux/journeys.md tiers,
 // docs/protocol.md "tier" rules). Pure function, unit-tested.
 
+import 'package:clock/clock.dart';
+
 import '../protocol/frames.dart';
 import '../store/thread_store.dart';
 
@@ -50,6 +52,8 @@ NotifyForm decideNotification({
       return NotifyForm.none;
     case ItemType.approval:
       if (!item.isPendingApproval) return NotifyForm.none;
+      final expiry = DateTime.tryParse(item.approval.expiresAt ?? '');
+      if (expiry != null && !clock.now().isBefore(expiry)) return NotifyForm.none;
       tier = 3;
     case ItemType.deliver:
       final d = item.deliver;

@@ -1,5 +1,4 @@
-// Local notifications by tier, while the app process is alive
-// (flutter_local_notifications). No FCM and no background service in v1.
+// Business notifications delivered by the paired control connection.
 
 import 'dart:convert';
 
@@ -8,6 +7,7 @@ import 'package:material_ui/material_ui.dart' show Color;
 
 import '../protocol/frames.dart';
 import '../store/thread_store.dart';
+import 'android_sync.dart';
 import 'tier_policy.dart';
 
 /// What the user did with a notification.
@@ -65,13 +65,17 @@ int notificationIdFor(String key) {
 }
 
 class LocalNotifier implements Notifier {
+  LocalNotifier({this.androidSync});
+
+  final AndroidSync? androidSync;
   final FlutterLocalNotificationsPlugin _p = FlutterLocalNotificationsPlugin();
+  String? _guard;
   Map<String, String?> sound = const {};
 
   static const _silent = AndroidNotificationChannel(
     'pa_silent',
     '通知',
-    description: '她要你知道，今天内看就行（2 档，静默）',
+    description: '她要你知道，今天内看就行',
     importance: Importance.low,
     playSound: false,
     enableVibration: false,
@@ -79,13 +83,13 @@ class LocalNotifier implements Notifier {
   static const _ring = AndroidNotificationChannel(
     'pa_ring',
     '提醒',
-    description: '要你拍板的事，带按钮（3 档，响铃）',
+    description: '要你拍板的事，带「同意」「不同意」按钮',
     importance: Importance.high,
   );
   static const _call = AndroidNotificationChannel(
     'pa_call',
     '紧急',
-    description: '几分钟内只有你能定的事（4 档，全屏）',
+    description: '几分钟内只有你能定的事，直接亮屏来电',
     importance: Importance.max,
   );
 
@@ -96,6 +100,7 @@ class LocalNotifier implements Notifier {
 
   @override
   Future<void> init(void Function(NotificationTap tap) onTap) async {
+    _guard = await androidSync?.notificationGuard();
     await _p.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -122,6 +127,7 @@ class LocalNotifier implements Notifier {
     if (payload == null) return null;
     try {
       final j = jsonDecode(payload) as Map<String, dynamic>;
+      if (_guard != null && j['guard'] != _guard) return null;
       final btn = actionId != null && actionId.startsWith('btn:') ? actionId.substring(4) : null;
       return NotificationTap(
         key: j['key'] as String,
@@ -146,6 +152,12 @@ class LocalNotifier implements Notifier {
   Future<void> show(ThreadItem item, NotifyForm form, {required String agentName, String? avatarPath}) async {
     if (form == NotifyForm.none || form == NotifyForm.callInApp) return;
     final isApproval = item.type == ItemType.approval;
+    final expires = DateTime.tryParse(
+      (isApproval ? item.approval.expiresAt : item.deliver.callExpiresAt) ?? '',
+    );
+    final now = DateTime.now();
+    final remaining = expires?.difference(now);
+    if (remaining != null && remaining <= Duration.zero) return;
     final String title;
     final String body;
     final List<FrameButton> buttons;
@@ -172,11 +184,15 @@ class LocalNotifier implements Notifier {
     final actions = <AndroidNotificationAction>[];
     if (form != NotifyForm.silent) {
       for (final b in buttons.take(isApproval ? 2 : 3)) {
-        // showsUserInterface: the action runs in the app's main isolate (no
-        // background isolate in v1); Android asks to unlock first.
-        actions.add(AndroidNotificationAction('btn:${b.id}', b.label, showsUserInterface: true));
+        actions.add(AndroidNotificationAction(
+          'btn:${b.id}', b.label, showsUserInterface: true, cancelNotification: !isApproval,
+        ));
       }
-      if (isApproval) actions.add(const AndroidNotificationAction('open', '看全文', showsUserInterface: true));
+      if (isApproval) {
+        actions.add(const AndroidNotificationAction(
+          'open', '看全文', showsUserInterface: true, cancelNotification: false,
+        ));
+      }
     }
 
     final channel = switch (form) {
@@ -186,7 +202,9 @@ class LocalNotifier implements Notifier {
     };
     final gentle = form == NotifyForm.call && !isApproval && item.deliver.callTone == 'gentle';
     final soundGroup = gentle ? 'gentle' : form == NotifyForm.call ? '4' : form == NotifyForm.ring ? '3' : '2';
-    final tone = sound[soundGroup] ?? const {'4': 'alarm', 'gentle': 'chime', '3': 'bell', '2': 'silent'}[soundGroup]!;
+    final tone = form == NotifyForm.silent
+        ? 'silent'
+        : sound[soundGroup] ?? const {'4': 'alarm', 'gentle': 'chime', '3': 'bell'}[soundGroup]!;
     final vibrate = sound['vibrate'] != 'false' && form != NotifyForm.silent;
     final audible = tone != 'silent';
     final details = AndroidNotificationDetails(
@@ -212,7 +230,7 @@ class LocalNotifier implements Notifier {
           : (isApproval ? AndroidNotificationCategory.reminder : AndroidNotificationCategory.message),
       fullScreenIntent: form == NotifyForm.call,
       ongoing: form == NotifyForm.call,
-      timeoutAfter: form == NotifyForm.call ? 60 * 1000 : null,
+      timeoutAfter: remaining?.inMilliseconds ?? (form == NotifyForm.call ? 60000 : null),
       visibility: NotificationVisibility.private,
       actions: actions,
     );
@@ -221,7 +239,13 @@ class LocalNotifier implements Notifier {
       title: title,
       body: body,
       notificationDetails: NotificationDetails(android: details),
-      payload: jsonEncode({'key': item.id, 'approval': isApproval, 'call': form == NotifyForm.call}),
+      payload: jsonEncode({
+        'key': item.id,
+        'approval': isApproval,
+        'call': form == NotifyForm.call,
+        if (form == NotifyForm.call) 'until': (expires ?? now.add(const Duration(minutes: 1))).millisecondsSinceEpoch,
+        if (_guard != null) 'guard': _guard,
+      }),
     );
   }
 
@@ -229,7 +253,18 @@ class LocalNotifier implements Notifier {
   Future<void> cancel(String key) => _p.cancel(id: notificationIdFor(key));
 
   @override
-  Future<void> cancelAll() => _p.cancelAll();
+  Future<void> cancelAll() async {
+    if (androidSync == null) {
+      await _p.cancelAll();
+      return;
+    }
+    for (final notice in await _p.getActiveNotifications()) {
+      final id = notice.id;
+      if (id != null && id != AndroidSync.notificationId) {
+        await _p.cancel(id: id);
+      }
+    }
+  }
 
   @override
   Future<bool> requestPermission() async => await _android?.requestNotificationsPermission() ?? true;

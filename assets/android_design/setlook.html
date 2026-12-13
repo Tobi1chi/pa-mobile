@@ -14,7 +14,7 @@ button{font:inherit;cursor:pointer}
 <h1 data-part="0" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px">外观</h1>
 <p data-part="1" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px;color:#7E7BA3">她长什么样</p>
 </div>
-<section data-region="2" style="position:relative;height:120px;box-sizing:border-box;border-radius:26px;padding:18px;overflow:hidden;color:#FFFFFF;background:linear-gradient(135deg,#3E4BD0 0%,#5A55E8 60%,#7A66F5 100%);box-shadow:0 2px 6px rgba(40,40,120,.14),0 18px 36px -6px rgba(70,85,212,.40);display:flex;align-items:center;gap:16px">
+<section data-region="2" style="position:relative;min-height:100px;box-sizing:border-box;border-radius:26px;padding:16px 18px;overflow:hidden;color:#FFFFFF;background:linear-gradient(135deg,#3E4BD0 0%,#5A55E8 60%,#7A66F5 100%);box-shadow:0 2px 6px rgba(40,40,120,.14),0 18px 36px -6px rgba(70,85,212,.40);display:flex;align-items:center;gap:16px">
 <div aria-hidden="true" data-part="0" style="position:absolute;right:-40px;top:-60px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.26) 0%,rgba(255,255,255,0) 70%)"></div>
 <button aria-label="换头像" data-part="1" style="position:relative;width:76px;height:76px;border:0;padding:0;background:none;flex-shrink:0" type="button">
 <img alt="" src="illustration-1.png" style="width:76px;height:76px;border-radius:22px;image-rendering:pixelated;display:block;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 12px 24px rgba(20,20,80,.35)"/>
@@ -24,6 +24,13 @@ button{font:inherit;cursor:pointer}
 <span style="font-size:24px;line-height:30px;font-weight:600;display:flex;align-items:center;gap:6px">猫猫<span style="opacity:.7;display:flex"><svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="15"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></span></span>
 <span style="font-size:13px;color:rgba(255,255,255,.85)">在线 · 家里的 Mac</span>
 </button>
+</section>
+<section class="pa-material" style="background:#FFFFFF;border-radius:22px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);padding:0 16px;display:flex;flex-direction:column">
+<div style="height:56px;display:flex;align-items:center;gap:12px">
+<span style="width:36px;height:36px;border-radius:12px;background:conic-gradient(from 200deg,#4655D4,#C2538A,#E07B2A,#1F9D63,#4655D4);flex-shrink:0;box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)"></span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><span style="font-size: 15px">材质包</span><span style="font-size: 12px; color: rgb(110, 111, 126)" data-slot="material-name">默认</span></span>
+<button data-slot="material-import" disabled="" style="height:34px;padding:0 14px;border-radius:17px;border:0;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;box-shadow:0 6px 14px rgba(21,22,30,.22)" type="button"><svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="14"><path d="M12 4v12M7 11l5 5 5-5"></path><path d="M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"></path></svg>导入</button>
+</div>
 </section>
 <section data-region="3" style="background:#FFFFFF;border-radius:22px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);padding:16px;display:flex;flex-direction:column;gap:10px">
 <span data-part="0" style="font-size:13px;font-weight:600;color:#6E6F7E">头像</span>

@@ -40,6 +40,7 @@ dependencies:
   mobile_scanner: ^7.5.0
   flutter_local_notifications: ^23.0.4
   file_picker: ^13.5.0
+  archive: ^4.0.9
   path_provider: ^2.1.6
   http: ^1.6.0
   flutter_markdown_plus: ^1.0.12
@@ -48,8 +49,7 @@ dependencies:
   url_launcher: ^6.3.3
   audioplayers: ^6.8.1
   record: ^7.2.0
-  webview_flutter: ^4.14.1
-  webview_flutter_android: ^4.14.1
+  flutter_webrtc: ^1.7.0
 
 dev_dependencies:
   flutter_test:
@@ -75,7 +75,16 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/android_design/
+    - assets/images/cat.png
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-400.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-500.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-600.ttf
+          weight: 600
 
   # To add assets to your application, add an assets section, like this:
   # assets:

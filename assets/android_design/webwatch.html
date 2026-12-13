@@ -1,0 +1,67 @@
+<div data-screen="WebWatch" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:radial-gradient(circle 170px at 70px 30px,rgba(160,150,255,.42),rgba(160,150,255,0)),radial-gradient(circle 160px at 360px 180px,rgba(255,205,180,.42),rgba(255,205,180,0)),linear-gradient(180deg,#E4E2FF 0%,#EEECFF 22%,#F6F6FA 48%,#F6F6FA 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;gap:14px;padding:12px 16px 24px">
+  <header style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 4px">
+    <a aria-label="返回" data-target="back" href="#" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="20"><path d="m15 6-6 6 6 6"></path></svg></a>
+    <button aria-label="横屏看" data-slot="landscape" disabled="" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;border:0;color:#15161E" type="button"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewBox="0 0 24 24" width="20"><rect height="11" rx="2" width="18" x="3" y="7"></rect><path d="M8 3.5h5a4 4 0 0 1 4 4"></path><path d="m15 5.5 2 2 2-2"></path></svg></button>
+  </header>
+  <div style="padding:0 4px;display:flex;flex-direction:column">
+    <h1 data-slot="title" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px">浏览器画面</h1>
+    <p data-slot="status" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px;color:#7E7BA3">等待连接</p>
+  </div>
+  <div aria-label="浏览器窗口" class="pa-browser-windows" data-slot="windows" role="tablist" style="display:flex;gap:8px;overflow:hidden">
+    <template data-template="selected-window">
+      <button aria-selected="true" data-slot="select-window" disabled="" role="tab" style="height:36px;padding:0 14px 0 10px;border-radius:18px;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;flex-shrink:0;border:0;text-align:left" type="button">
+        <span style="width:8px;height:8px;border-radius:4px;background:#34C759"></span>
+        <span data-slot="window-title"></span>
+        <span data-slot="window-status" style="font-weight:400;opacity:.6"></span>
+      </button>
+    </template>
+    <template data-template="window">
+      <button aria-selected="false" data-slot="select-window" disabled="" role="tab" style="height:36px;padding:0 14px 0 10px;border-radius:18px;background:#FFFFFF;color:#4A4B5A;font-size:14px;display:flex;align-items:center;gap:8px;flex-shrink:0;box-shadow:0 1px 2px rgba(20,20,40,.04);border:0;text-align:left" type="button">
+        <span style="width:8px;height:8px;border-radius:4px;background:#5A55E8"></span>
+        <span data-slot="window-title"></span>
+        <span data-slot="window-status" style="color:#6E6F7E"></span>
+      </button>
+    </template>
+  </div>
+  <section class="pa-browser-view" data-control="pending" style="background:#FFFFFF;border-radius:22px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);padding:8px;position:relative;box-shadow:0 1px 2px rgba(20,20,40,.04),0 14px 30px rgba(40,40,90,.10)">
+    <div aria-hidden="true" class="pa-browser-frame" data-slot="viewport" style="aspect-ratio:8/5;border-radius:14px">暂无浏览器画面</div>
+    <span data-slot="control-state" hidden="" style="position:absolute;left:18px;top:18px;height:26px;padding:0 10px 0 8px;border-radius:13px;background:rgba(21,22,30,.72);backdrop-filter:blur(8px);color:#FFFFFF;font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">
+      <span style="width:8px;height:8px;border-radius:4px;background:#8F8AFF;animation:pabPulse 1.6s infinite"></span>
+      她在操作
+    </span>
+  </section>
+  <section data-slot="steps" hidden="" style="background:#FFFFFF;border-radius:22px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 20px rgba(40,40,90,.06);padding:4px 16px;display:flex;flex-direction:column">
+    <template data-template="completed-step">
+      <div style="min-height:46px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #F0F0F4;">
+        <span style="width:24px;height:24px;border-radius:12px;background:#E2F5E9;color:#1B7A43;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg aria-hidden="true" fill="none" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" viewBox="0 0 24 24" width="13"><path d="m5 12 5 5 9-10"></path></svg></span>
+        <span data-slot="step-title" style="flex:1;font-size:15px;color:#6E6F7E"></span>
+        <span data-slot="step-detail" style="font-size:13px;color:#6E6F7E"></span>
+      </div>
+    </template>
+    <template data-template="active-step">
+      <div style="min-height:46px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #F0F0F4;">
+        <span style="width:24px;height:24px;border-radius:12px;background:#FFFFFF;border:3px solid #5A55E8;box-sizing:border-box;flex-shrink:0;animation:pabPulse 1.6s infinite"></span>
+        <span data-slot="step-title" style="flex:1;font-size:15px;font-weight:600"></span>
+        <span data-slot="step-detail" style="font-size:13px;color:#3E4BD0"></span>
+      </div>
+    </template>
+    <template data-template="approval-step">
+      <div style="min-height:46px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #F0F0F4;">
+        <span style="width:24px;height:24px;border-radius:12px;background:#FFE9CC;color:#8A4B00;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg aria-hidden="true" fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24" width="12"><rect height="10" rx="2" width="14" x="5" y="11"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></span>
+        <span data-slot="step-title" style="flex:1;font-size:15px;color:#4A4B5A"></span>
+        <span data-slot="step-detail" style="font-size:13px;color:#8A4B00"></span>
+      </div>
+    </template>
+    <template data-template="step">
+      <div style="min-height:46px;display:flex;align-items:center;gap:12px;">
+        <span style="width:24px;height:24px;border-radius:12px;background:#F0F0F5;flex-shrink:0"></span>
+        <span data-slot="step-title" style="flex:1;font-size:15px;color:#A3A4B3"></span>
+      </div>
+    </template>
+  </section>
+  <div style="flex:1"></div>
+  <div style="display:flex;gap:10px">
+    <button data-slot="pause" disabled="" style="flex:1;height:56px;border-radius:28px;border:0;background:#FFFFFF;color:#15161E;font-size:16px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08)" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24" width="16"><path d="M9 5v14M15 5v14"></path></svg>暂停</button>
+    <button class="pa-browser-primary" data-slot="take-over" disabled="" style="flex:1.6;height:56px;border-radius:28px;background:#15161E;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 24px rgba(21,22,30,.28);border:0;text-align:left" type="button"><svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewBox="0 0 24 24" width="18"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"></path><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"></path><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0V13"></path><path d="M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.4 14.6a1.5 1.5 0 0 1 2.3-1.9L8 14"></path></svg>我来</button>
+  </div>
+</div>

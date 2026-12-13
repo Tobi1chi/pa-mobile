@@ -397,7 +397,10 @@ class DeliverFrame extends SeqFrame {
         callExpiresAt: _optStr(j, 'callExpiresAt'),
         callTone: _optStr(j, 'callTone'),
         opener: _optStr(j, 'opener'),
-        questions: _list(j, 'questions').whereType<String>().take(2).toList(),
+        questions: switch (j['questions']) {
+          final List<dynamic> l => l.whereType<String>().take(2).toList(),
+          _ => const [],
+        },
         at: _optStr(j, 'at') ?? '',
       );
 }

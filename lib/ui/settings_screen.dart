@@ -1,119 +1,121 @@
-// "她怎么找你" (NewSettings) limited to what exists on this phone, and the
-// connection / device page. Server-side preferences (勿扰, 来电名单, 早报,
-// 备选通道) have no protocol yet and are not shown.
+// 设置首页 (NewSetHome), 通知与来电 (NewSettings) and 连接与配对.
+//
+// 勿扰、急事名单、早报和备选通道 live on the host. The phone shows the values
+// the host has shared (meta `host.*`) and otherwise points to the computer.
+
+import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../net/connection.dart';
+import '../state/pa_controller.dart';
 import 'app.dart';
 import 'format.dart';
+import 'memory_screen.dart';
 import 'menu_sheet.dart';
+import 'pa_selectors.dart';
+import 'personal_settings_screen.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
-class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.subtitle, required this.children});
-  final String title;
-  final String subtitle;
-  final List<Widget> children;
+const appVersion = 'v0.1';
+
+void _hostOwned(BuildContext context) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(const SnackBar(content: Text('这项在电脑上的 PA 设置里改')));
+
+String? _quietHours(PaController c) => c.store.meta('host.quietHours');
+
+const callFrequencies = ['不打', '少', '适中', '多'];
+const _frequencyNotes = ['她不会主动打来', '约一周 1 次', '约一周 2–3 次', '差不多每天一次'];
+
+int callFrequency(PaController c) => int.tryParse(c.store.meta('ui.call-frequency') ?? '') ?? 2;
+
+// ---------------------------------------------------------------------------
+// 设置首页
+
+class SettingsHomeScreen extends StatelessWidget {
+  const SettingsHomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFF1ECFF), Pa.bg],
-              stops: [0, .26],
-            ),
-          ),
-          child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: RoundIconButton(
-                      icon: Icons.chevron_left_rounded,
-                      label: '返回',
-                      onTap: () => Navigator.pop(context),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: const TextStyle(fontSize: 28, height: 36 / 28, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      Text(subtitle, style: const TextStyle(fontSize: 14, color: Pa.muted)),
-                    ],
-                  ),
-                ),
-                for (final c in children) ...[const SizedBox(height: 14), c],
-              ],
-            ),
-          ),
-        ),
-      );
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.children});
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => PaCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: Column(
+  Widget build(BuildContext context) {
+    final c = PaScope.read(context);
+    final android = c.androidSync != null;
+    final remote = c.pairing?.remote != null;
+    return PaSelector<(String, String, String, String, int?, bool)>(
+      selector: (c) => (
+        switch (_quietHours(c)) {
+          final q? => '勿扰 ${q.split(RegExp(r'\s*[–-]\s*')).first}',
+          _ => '想你来电 · ${callFrequencies[callFrequency(c)]}',
+        },
+        '${{for (final k in ['4', 'gentle', '3']) c.store.meta('ui.sound.$k') ?? k}.length} 种铃声',
+        switch (c.store.meta('ui.display')) { '0' => '浅色', '1' => '深色', _ => '跟随系统' },
+        connectionSummary(c),
+        (c.cachedMobileData('memory.summary')?['count'] as num?)?.toInt(),
+        c.openRayneo.port != null,
+      ),
+      builder: (context, v, _) {
+        final (notify, sounds, look, conn, memories, rayneo) = v;
+        return PaSubPage(
+          title: '设置',
+          subtitle: '照你的习惯来',
           children: [
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) const Divider(height: 1, thickness: 1, color: Pa.divider),
-              children[i],
-            ],
-          ],
-        ),
-      );
-}
-
-class _Line extends StatelessWidget {
-  const _Line({required this.title, this.sub, this.trailing, this.onTap});
-  final String title;
-  final String? sub;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title, style: const TextStyle(fontSize: 15)),
-                      if (sub != null) Text(sub!, style: const TextStyle(fontSize: 12, color: Pa.faint)),
-                    ],
-                  ),
+            RowGroup(children: [
+              PaRow(
+                title: '通知与来电',
+                disc: (PaIcons.bell, Disc.purple),
+                value: notify,
+                onTap: () => pushPage(context, const NotifySettingsScreen()),
+              ),
+              if (android)
+                PaRow(
+                  title: '声音',
+                  disc: (PaIcons.speaker, Disc.orange),
+                  value: sounds,
+                  onTap: () => pushPage(context, const SoundScreen()),
                 ),
-                if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-              ],
-            ),
-          ),
-        ),
-      );
+              PaRow(
+                title: '外观',
+                disc: (PaIcons.palette, Disc.pink),
+                value: look,
+                onTap: () => pushPage(context, const AppearanceScreen()),
+              ),
+            ]),
+            RowGroup(children: [
+              PaRow(
+                title: '连接与配对',
+                disc: (PaIcons.link, Disc.green),
+                value: conn,
+                onTap: () => pushPage(context, const DeviceScreen()),
+              ),
+              if (android)
+                PaRow(
+                  title: '扩展',
+                  disc: (PaIcons.puzzle, Disc.indigo),
+                  value: rayneo ? '1 个' : '未添加',
+                  onTap: () => pushPage(context, const ExtensionsScreen()),
+                ),
+            ]),
+            RowGroup(children: [
+              if (remote)
+                PaRow(
+                  title: '隐私与记忆',
+                  disc: (PaIcons.sparkle, Disc.grey),
+                  value: memories == null ? null : '记住 $memories 件',
+                  onTap: () => pushPage(context, const MemoryScreen()),
+                ),
+              PaRow(title: '关于', disc: (PaIcons.info, Disc.grey), value: appVersion, chevron: false),
+            ]),
+          ],
+        );
+      },
+    );
+  }
 }
 
-Widget _value(String s) => Text(s, style: const TextStyle(fontSize: 14, color: Pa.muted));
+// ---------------------------------------------------------------------------
+// 通知与来电
 
 class NotifySettingsScreen extends StatefulWidget {
   const NotifySettingsScreen({super.key});
@@ -121,13 +123,25 @@ class NotifySettingsScreen extends StatefulWidget {
   State<NotifySettingsScreen> createState() => _NotifySettingsScreenState();
 }
 
-class _NotifySettingsScreenState extends State<NotifySettingsScreen> {
+class _NotifySettingsScreenState extends State<NotifySettingsScreen> with WidgetsBindingObserver {
   bool? _enabled;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
   Future<void> _refresh() async {
@@ -137,71 +151,229 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = PaTokens.of(context);
     final c = PaScope.of(context);
     final p = c.prefs;
-    return _Page(
-      title: '她怎么找你',
-      subtitle: '这里是这台手机自己的通知。勿扰、急事名单和早报在电脑网页里设置',
+    final quiet = _quietHours(c);
+    final meeting = c.store.meta('host.meetingQuiet');
+    final urgent = _list(c.store.meta('host.urgentList'));
+    final briefing = c.store.meta('host.briefing');
+    final freq = callFrequency(c);
+    return PaSubPage(
+      title: '通知与来电',
+      subtitle: '她会跟着你学',
       children: [
-        _Section(children: [
-          _Line(
-            title: '让她能叫你',
-            sub: '通知权限',
-            trailing: _enabled == true
-                ? _granted()
-                : Pill(
-                    label: '允许',
-                    kind: PillKind.dark,
-                    height: 32,
-                    fontSize: 13,
-                    onTap: () async {
-                      await c.requestNotificationPermission();
-                      await _refresh();
-                    },
-                  ),
+        RowGroup(children: [
+          PaRow(
+            title: '勿扰',
+            value: quiet ?? '在电脑上设置',
+            minHeight: 52,
+            chevron: false,
+            onTap: () => _hostOwned(context),
           ),
-          _Line(
-            title: '让她能打给你',
-            sub: '全屏来电权限 · Android',
-            trailing: Pill(label: '去设置', height: 32, fontSize: 13, onTap: c.requestFullScreenPermission),
+          PaRow(
+            title: '开会时也算勿扰',
+            minHeight: 52,
+            value: meeting == null ? '在电脑上设置' : null,
+            trailing: meeting == null ? null : PaSwitch(value: meeting == 'true', label: '开会时也算勿扰'),
+            chevron: false,
+            onTap: () => _hostOwned(context),
           ),
         ]),
-        _Section(children: [
-          _Line(
-            title: '轻敲',
-            sub: '2 档 · 静默通知，今天内看就行',
-            trailing: Switch(value: p.silent, onChanged: (v) => c.setPrefs(p.copyWith(silent: v))),
-          ),
-          _Line(
-            title: '叫你',
-            sub: '3 档 · 响铃，带同意 / 不同意按钮',
-            trailing: Switch(value: p.ring, onChanged: (v) => c.setPrefs(p.copyWith(ring: v))),
-          ),
-          _Line(
-            title: '急事来电',
-            sub: '4 档 · 全屏来电；关掉就改成响铃通知',
-            trailing: Switch(value: p.call, onChanged: (v) => c.setPrefs(p.copyWith(call: v))),
-          ),
-        ]),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            '只有 App 还在运行时才会弹这些通知。App 被系统关掉后，她会改走备选通道找你。',
-            style: TextStyle(fontSize: 12, height: 1.5, color: Pa.faint),
-          ),
+        PaCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              IconDisc(PaIcons.phone, fg: Disc.red.$1, bg: Disc.red.$2, size: 32),
+              const SizedBox(width: 10),
+              Expanded(child: Text('急事来电', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: t.ink))),
+              Text('勿扰时也放行', style: TextStyle(fontSize: 13, color: t.muted)),
+            ]),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final who in urgent) _Chip(who),
+              _Chip('+ 添加', dashed: true, onTap: () => _hostOwned(context)),
+            ]),
+          ]),
         ),
+        PaCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              IconDisc(PaIcons.heart, fg: Disc.pink.$1, bg: Disc.pink.$2, size: 32),
+              const SizedBox(width: 10),
+              Text('想你来电', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: t.ink)),
+            ]),
+            const SizedBox(height: 12),
+            Segmented(
+              label: '想你来电的频率',
+              options: callFrequencies,
+              selected: freq,
+              onSelect: (i) => c.setUiPreference('call-frequency', '$i'),
+            ),
+            const SizedBox(height: 12),
+            Text(_frequencyNotes[freq], style: TextStyle(fontSize: 12, color: t.muted)),
+            const SizedBox(height: 6),
+            Divider(height: 1, thickness: 1, color: t.divider),
+            SizedBox(
+              height: 50,
+              child: Row(children: [
+                Expanded(child: Text('这几天别打', style: TextStyle(fontSize: 15, color: t.ink))),
+                PaSwitch(
+                  label: '这几天别打',
+                  value: c.gentleCallsPaused,
+                  onChanged: freq == 0
+                      ? null
+                      : (on) => c.setUiPreference(
+                            'pause-gentle-until',
+                            on ? DateTime.now().add(const Duration(days: 3)).toUtc().toIso8601String() : null,
+                          ),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+        RowGroup(children: [
+          PaRow(
+            title: '早报',
+            value: briefing == null ? '在电脑上设置' : '$briefing · 定时汇报',
+            minHeight: 50,
+            chevron: false,
+            onTap: () => _hostOwned(context),
+          ),
+          PaRow(
+            title: '备选通道',
+            value: c.store.meta('agent.fallbackChannel') ?? '飞书',
+            minHeight: 50,
+            chevron: false,
+            onTap: () => _hostOwned(context),
+          ),
+        ]),
+        const SectionLabel('这台手机'),
+        RowGroup(children: [
+          PaRow(
+            title: '通知权限',
+            subtitle: '没有它她叫不到你',
+            trailing: _enabled == true
+                ? const ReceiptPill('已允许', positive: true)
+                : PaButton('允许', kind: BtnKind.primary, height: 32, fontSize: 13, onTap: () async {
+                    await c.requestNotificationPermission();
+                    await _refresh();
+                  }),
+          ),
+          if (c.androidSync != null)
+            PaRow(
+              title: '全屏来电',
+              subtitle: '急事能直接亮屏打给你',
+              trailing: PaButton('去设置', height: 32, fontSize: 13, onTap: c.requestFullScreenPermission),
+            ),
+          if (c.androidSync != null) const _BatteryOptimization(),
+        ]),
+        RowGroup(children: [
+          PaRow(
+            title: '通知',
+            subtitle: '2 档 · 不响，进通知栏',
+            trailing: PaSwitch(value: p.silent, label: '通知', onChanged: (v) => c.setPrefs(p.copyWith(silent: v))),
+          ),
+          PaRow(
+            title: '提醒',
+            subtitle: '3 档 · 响一声',
+            trailing: PaSwitch(value: p.ring, label: '提醒', onChanged: (v) => c.setPrefs(p.copyWith(ring: v))),
+          ),
+          PaRow(
+            title: '紧急',
+            subtitle: '4 档 · 全屏来电，关掉就只响铃',
+            trailing: PaSwitch(value: p.call, label: '紧急', onChanged: (v) => c.setPrefs(p.copyWith(call: v))),
+          ),
+        ]),
       ],
     );
   }
 
-  Widget _granted() => Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: const Color(0x1F34C759), borderRadius: BorderRadius.circular(16)),
-        child: const Text('已允许', style: TextStyle(fontSize: 13, color: Pa.greenText, fontWeight: FontWeight.w500)),
-      );
+  static List<String> _list(String? raw) {
+    if (raw == null) return const [];
+    try {
+      return (jsonDecode(raw) as List).whereType<String>().toList();
+    } on FormatException {
+      return const [];
+    }
+  }
 }
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.text, {this.dashed = false, this.onTap});
+  final String text;
+  final bool dashed;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = PaTokens.of(context);
+    final chip = Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: dashed ? null : t.fill,
+        borderRadius: BorderRadius.circular(15),
+        border: dashed ? Border.all(color: const Color(0xFFC9C8D6)) : null,
+      ),
+      child: Center(widthFactor: 1, child: Text(text, style: TextStyle(fontSize: 13, color: dashed ? t.muted : t.ink))),
+    );
+    return onTap == null ? chip : Pressable(onTap: onTap, child: chip);
+  }
+}
+
+class _BatteryOptimization extends StatefulWidget {
+  const _BatteryOptimization();
+
+  @override
+  State<_BatteryOptimization> createState() => _BatteryOptimizationState();
+}
+
+class _BatteryOptimizationState extends State<_BatteryOptimization> with WidgetsBindingObserver {
+  late final _sync = PaScope.read(context).androidSync!;
+  bool? _exempt;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final exempt = await _sync.batteryExempt();
+    if (mounted) setState(() => _exempt = exempt);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PaRow(
+      title: '电池优化',
+      subtitle: switch (_exempt) {
+        true => '已豁免，后台也能收到',
+        false => '在系统列表里选 PA，允许后台运行',
+        null => '正在读取系统设置',
+      },
+      trailing: _exempt == true
+          ? const ReceiptPill('已允许', positive: true)
+          : PaButton('去设置', height: 32, fontSize: 13, onTap: _sync.openBatterySettings),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 连接与配对
 
 /// Masks the host so screenshots don't carry a tailnet name.
 String maskHost(Uri u) {
@@ -229,40 +401,46 @@ class _DeviceScreenState extends State<DeviceScreen> {
       final left = s.retryAt!.difference(DateTime.now()).inSeconds;
       retry = left > 0 ? '$left 秒后重试' : '马上重试';
     }
-    return _Page(
-      title: '连接与本机',
-      subtitle: '手机经 Tailscale 连到家里的主机',
+    return PaSubPage(
+      title: '连接与配对',
+      subtitle: c.isOnline ? '和${hostLabel(c)} 连着' : '现在连不上',
+      subtitleColor: c.isOnline ? null : const Color(0xFF76768A),
+      variant: c.isOffline ? Backdrop.offline : Backdrop.primary,
       children: [
-        _Section(children: [
-          _Line(title: '状态', trailing: _value(connectionSummary(c))),
+        RowGroup(children: [
+          PaRow(
+            title: '状态',
+            disc: (c.isOnline ? PaIcons.link : PaIcons.wifiOff, c.isOnline ? Disc.green : Disc.grey),
+            value: connectionSummary(c),
+          ),
           if (c.offlineSince != null)
-            _Line(title: '断开了', trailing: _value(duration(DateTime.now().difference(c.offlineSince!)))),
+            PaRow(title: '断开了', value: duration(DateTime.now().difference(c.offlineSince!))),
           if (p != null)
-            _Line(
+            PaRow(
               title: '主机',
-              sub: _reveal ? '点一下藏起来' : '点一下显示完整地址',
-              trailing: Flexible(
-                child: Text(_reveal ? p.baseUrl.toString() : maskHost(p.baseUrl),
-                    textAlign: TextAlign.end,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, color: Pa.muted)),
-              ),
+              subtitle: _reveal ? '${p.baseUrl}' : '点一下显示完整地址',
+              value: _reveal ? null : maskHost(p.baseUrl),
+              chevron: false,
               onTap: () => setState(() => _reveal = !_reveal),
             ),
+          PaRow(title: '通道', value: p?.remote != null ? 'PA Remote' : '局域网 / Tailscale'),
           if (!c.isOnline)
-            _Line(
+            PaRow(
               title: '重新连接',
-              sub: retry,
-              trailing: Pill(label: '重试', kind: PillKind.dark, height: 32, fontSize: 13, onTap: c.retry),
+              subtitle: retry,
+              trailing: PaButton('重试', kind: BtnKind.primary, height: 32, fontSize: 13, onTap: c.retry),
             ),
         ]),
-        _Section(children: [
-          _Line(title: '这台手机', trailing: _value(p?.device.name ?? '')),
-          _Line(title: '平台', trailing: _value(p?.device.platform == 'ios' ? 'iOS' : 'Android')),
-          _Line(
+        RowGroup(children: [
+          PaRow(title: '这台手机', value: p?.device.name ?? ''),
+          PaRow(title: '平台', value: p?.device.platform == 'ios' ? 'iOS' : 'Android'),
+        ]),
+        RowGroup(children: [
+          PaRow(
             title: '解除配对',
-            sub: '这台手机不再收她的消息，本机的对话记录也会清掉',
-            trailing: Pill(label: '解除', danger: true, height: 32, fontSize: 13, onTap: () => _unpair(context)),
+            titleStyle: PaText.body.copyWith(color: PaTokens.of(context).danger),
+            subtitle: '这台手机不再收她的消息，本机的对话记录也会清掉',
+            onTap: () => _unpair(context),
           ),
         ]),
       ],
@@ -271,19 +449,18 @@ class _DeviceScreenState extends State<DeviceScreen> {
 
   Future<void> _unpair(BuildContext context) async {
     final c = PaScope.read(context);
+    final t = PaTokens.of(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Pa.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('解除配对？', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        content: const Text(
-          '这台手机会忘掉令牌，清掉本机的对话记录。\n主机那边也要删掉这台设备（在电脑上运行 pa-app-pair revoke），不然它还认这台手机。',
-          style: TextStyle(fontSize: 14, height: 1.5, color: Pa.muted),
+        title: Text('解除配对？', style: PaText.name.copyWith(color: t.ink)),
+        content: Text(
+          '这台手机会断开连接，并清除本机的配对信息和对话记录。\n如需撤销这台手机在主机上的授权，请在主机的设备管理中移除它。',
+          style: PaText.caption.copyWith(color: t.muted, height: 1.5),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消', style: TextStyle(color: Pa.muted))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('解除', style: TextStyle(color: Pa.danger))),
+          PaButton('取消', kind: BtnKind.text, fg: t.muted, onTap: () => Navigator.pop(ctx, false)),
+          PaButton('解除', kind: BtnKind.text, fg: t.danger, onTap: () => Navigator.pop(ctx, true)),
         ],
       ),
     );

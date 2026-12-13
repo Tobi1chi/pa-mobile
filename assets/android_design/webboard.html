@@ -1,0 +1,80 @@
+<div data-screen="WebBoard" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:radial-gradient(circle 170px at 70px 30px,rgba(160,150,255,.42),rgba(160,150,255,0)),radial-gradient(circle 160px at 360px 180px,rgba(255,205,180,.42),rgba(255,205,180,0)),linear-gradient(180deg,#E4E2FF 0%,#EEECFF 22%,#F6F6FA 48%,#F6F6FA 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#15161E;display:flex;flex-direction:column;gap:14px;padding:12px 16px 24px">
+  <header style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 4px">
+    <a aria-label="返回" data-target="back" href="#" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="20"><path d="m15 6-6 6 6 6"></path></svg></a>
+    <button aria-label="在电脑上打开" data-slot="open-desktop" disabled="" style="width:44px;height:44px;border-radius:22px;background:#FFFFFF;box-shadow:0 1px 2px rgba(20,20,40,.05),0 6px 16px rgba(40,40,90,.08);display:flex;align-items:center;justify-content:center;border:0;text-align:left" type="button"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewBox="0 0 24 24" width="20"><rect height="12" rx="2" width="18" x="3" y="4"></rect><path d="M8 20h8M12 16v4"></path></svg></button>
+  </header>
+  <div style="padding:0 4px;display:flex;flex-direction:column">
+    <h1 style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px">看板</h1>
+    <p data-slot="summary" style="margin:0;font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.4px;color:#7E7BA3">暂无浏览器任务</p>
+  </div>
+  <div data-slot="filters" hidden="" role="tablist" style="display:flex;gap:8px">
+    <span aria-selected="true" data-slot="in-progress" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center"></span>
+    <span aria-selected="false" data-slot="waiting" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center"></span>
+    <span aria-selected="false" data-slot="completed" role="tab" style="height:34px;padding:0 14px;border-radius:17px;background:#FFFFFF;font-size:14px;color:#4A4B5A;display:flex;align-items:center"></span>
+  </div>
+  <template data-template="waiting-task">
+    <a aria-disabled="true" class="pa-browser-task" data-slot="open-task" style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 12px 28px rgba(194,120,20,.12);display:flex;flex-direction:column;gap:12px;border:1px solid #F6E3C6">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span data-slot="title" style="flex:1;font-size:16px;font-weight:600"></span>
+        <span data-slot="status" style="height:22px;padding:0 8px;border-radius:11px;background:#FFE9CC;color:#8A4B00;font-size:12px;font-weight:600;display:flex;align-items:center"></span>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div style="position:relative;flex-shrink:0;border-radius:12px;box-shadow:0 0 0 2px #F2A43A;">
+          <div aria-hidden="true" class="pa-browser-frame" data-slot="thumbnail" style="width:112px;height:70px;border-radius:12px">暂无画面</div>
+        </div>
+        <div data-slot="progress" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+          <div data-slot="progress-indicators" style="display:flex;align-items:center;gap:4px">
+            <span style="width:12px;height:12px;border-radius:6px;background:#34C759;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#34C759"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#34C759;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#F2C27F"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#FFFFFF;border:3px solid #F2A43A;box-sizing:border-box;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#F0F0F5"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#F0F0F5;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#F0F0F5"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#F0F0F5;flex-shrink:0"></span>
+          </div>
+          <span data-slot="detail" style="font-size:14px;line-height:20px;color:#4A4B5A"></span>
+        </div>
+      </div>
+      <span style="align-self:flex-start;height:36px;padding:0 16px;border-radius:18px;background:#15161E;color:#FFFFFF;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;box-shadow:0 6px 14px rgba(21,22,30,.22)"><svg aria-hidden="true" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="15"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"></path><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"></path><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0V13"></path><path d="M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.4 14.6a1.5 1.5 0 0 1 2.3-1.9L8 14"></path></svg>我来</span>
+    </a>
+  </template>
+  <template data-template="active-task">
+    <a aria-disabled="true" class="pa-browser-task" data-slot="open-task" style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span data-slot="title" style="flex:1;font-size:16px;font-weight:600"></span>
+        <span data-slot="status" style="height:22px;padding:0 8px;border-radius:11px;background:#E8EAFF;color:#3E4BD0;font-size:12px;font-weight:600;display:flex;align-items:center"></span>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div style="position:relative;flex-shrink:0;border-radius:12px;box-shadow:0 0 0 1px #ECECF2;">
+          <div aria-hidden="true" class="pa-browser-frame" data-slot="thumbnail" style="width:112px;height:70px;border-radius:12px">暂无画面</div>
+          <span style="position:absolute;left:6px;bottom:6px;height:18px;padding:0 6px;border-radius:9px;background:rgba(21,22,30,.7);color:#FFFFFF;font-size:10px;font-weight:600;display:flex;align-items:center;gap:4px">
+            <span style="width:6px;height:6px;border-radius:3px;background:#8F8AFF;animation:pabPulse 1.6s infinite"></span>
+            实时
+          </span>
+        </div>
+        <div data-slot="progress" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+          <div data-slot="progress-indicators" style="display:flex;align-items:center;gap:4px">
+            <span style="width:12px;height:12px;border-radius:6px;background:#34C759;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#9AA2F0"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#FFFFFF;border:3px solid #5A55E8;box-sizing:border-box;flex-shrink:0"></span>
+            <span style="flex:1;height:3px;border-radius:2px;background:#F0F0F5"></span>
+            <span style="width:12px;height:12px;border-radius:6px;background:#F0F0F5;flex-shrink:0"></span>
+          </div>
+          <span data-slot="detail" style="font-size:14px;line-height:20px;color:#4A4B5A"></span>
+        </div>
+      </div>
+    </a>
+  </template>
+  <template data-template="task">
+    <div style="background:#FFFFFF;border-radius:22px;padding:16px;box-shadow:0 1px 2px rgba(20,20,40,.04),0 10px 24px rgba(40,40,90,.07);display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span data-slot="title" style="flex:1;font-size:16px;font-weight:600"></span>
+        <span data-slot="status" style="font-size:13px;color:#6E6F7E"></span>
+      </div>
+      <span data-slot="detail" style="font-size:14px;color:#4A4B5A"></span>
+    </div>
+  </template>
+  <div class="pa-browser-tasks" data-slot="tasks" style="flex:1"></div>
+</div>

@@ -621,14 +621,13 @@
 
   function renderSetHome(state) {
     const look = ["浅色", "深色", "跟随系统"][state.look?.display ?? 2];
-    const extension = state.extension;
-    for (const [area, index, value] of [[2, 0, ""], [2, 1, ""], [2, 2, look], [3, 0, state.connection], [3, 1, extension?.port ? "OpenRayneo" : "未连接"], [4, 0, ""], [4, 1, ""]]) {
+    const extensionCount = state.extension?.port ? "1 个" : "未添加";
+    for (const [area, index, value] of [[2, 0, ""], [2, 1, ""], [2, 2, look], [3, 0, state.connection], [3, 1, extensionCount], [4, 0, ""], [4, 1, ""]]) {
       const row = part(region(area), index);
       const spans = all(":scope > span", row);
       caption(spans[2], value);
       if (spans[2]) spans[2].hidden = !value;
     }
-    bind(part(region(4), 0), "openWeb");
     bind(part(region(4), 1), "aboutApp");
   }
 

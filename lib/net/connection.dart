@@ -252,8 +252,8 @@ class Connection {
   void _enqueue(int gen, Future<void> Function() job, {required bool ack}) {
     _queued++;
     _queue = _queue.then((_) async {
-      if (gen != _generation) return;
       try {
+        if (gen != _generation) return;
         await job();
       } catch (e) {
         log?.call('frame handling failed: $e');

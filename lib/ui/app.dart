@@ -1,34 +1,67 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../media/browser_media.dart';
+import '../media/call_media.dart';
+import '../media/pa_remote_browser_port.dart';
+import '../media/pa_remote_call_port.dart';
 import '../state/pa_controller.dart';
-import '../store/thread_store.dart';
 import 'approval_sheet.dart';
-import 'android_design.dart';
-import 'android_voice_call.dart';
+import 'browser_takeover_screen.dart';
 import 'call_screen.dart';
+import 'native_call_screen.dart';
+import 'pa_selectors.dart';
+import 'meet_screen.dart';
 import 'pair_screen.dart';
 import 'share_sheet.dart';
 import 'theme.dart';
 import 'thread_screen.dart';
 
+typedef BrowserPortFactory = BrowserMediaPort Function();
+typedef CallPortFactory = CallMediaPort Function();
+
 class PaScope extends InheritedNotifier<PaController> {
-  const PaScope({super.key, required PaController controller, this.openVoiceCall, required super.child}) : super(notifier: controller);
+  const PaScope({
+    super.key,
+    required PaController controller,
+    this.onStartNativeCall,
+    this.onOpenBrowserTakeover,
+    required super.child,
+  }) : super(notifier: controller);
 
-  final ValueChanged<Uri>? openVoiceCall;
+  final void Function({String? callKey, bool withVideo})? onStartNativeCall;
+  final void Function({String? taskId})? onOpenBrowserTakeover;
 
-  static PaController of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PaScope>()!.notifier!;
-  static PaController read(BuildContext context) => context.getInheritedWidgetOfExactType<PaScope>()!.notifier!;
+  static PaController of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PaScope>()!.notifier!;
+  static PaController read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PaScope>()!.notifier!;
 
-  static void showVoiceCall(BuildContext context, Uri address) =>
-      context.getInheritedWidgetOfExactType<PaScope>()!.openVoiceCall?.call(address);
+  static void startNativeCall(BuildContext context, {String? callKey, bool withVideo = false}) =>
+      context.getInheritedWidgetOfExactType<PaScope>()!.onStartNativeCall?.call(
+            callKey: callKey,
+            withVideo: withVideo,
+          );
+
+  static void openBrowserTakeover(BuildContext context, {String? taskId}) =>
+      context.getInheritedWidgetOfExactType<PaScope>()!.onOpenBrowserTakeover?.call(taskId: taskId);
 }
 
+/// Unified pure-native Flutter app shell (Android + iOS) following Route B
+/// (GT-10 / GT-11): zero WebView artboard shell, true Light/Dark PaTokens, and
+/// decoupled native multimedia sessions.
 class PaApp extends StatefulWidget {
-  const PaApp({super.key, required this.controller});
+  const PaApp({
+    super.key,
+    required this.controller,
+    this.browserPortFactory,
+    this.callPortFactory,
+  });
+
   final PaController controller;
+  final BrowserPortFactory? browserPortFactory;
+  final CallPortFactory? callPortFactory;
 
   @override
   State<PaApp> createState() => _PaAppState();
@@ -39,8 +72,8 @@ class _PaAppState extends State<PaApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<UiEvent>? _sub;
   String? _openCallKey;
-  Uri? _voiceAddress;
-  bool _voiceMinimized = false;
+  CallSessionController? _activeCall;
+  bool _callMinimized = false;
 
   @override
   void initState() {
@@ -48,124 +81,232 @@ class _PaAppState extends State<PaApp> {
     _sub = widget.controller.events.listen(_onEvent);
     widget.controller.addListener(_onChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       widget.controller.flushPending();
-      final share = widget.controller.takePendingShare();
-      if (share != null && widget.controller.phase == AppPhase.paired) _onEvent(share);
+      _openPendingShare();
     });
   }
 
   AppPhase? _phase;
 
-  /// Back on the pairing screen (4401 or unpaired): drop any open pages.
+  /// Back on the pairing screen (4401 or unpaired): drop open routes & calls.
   void _onChange() {
     final p = widget.controller.phase;
     if (p != _phase && p == AppPhase.unpaired) {
       _nav.currentState?.popUntil((r) => r.isFirst);
-      if (_voiceAddress != null) setState(() => _voiceAddress = null);
+      _teardownCall();
+    }
+    if (p != _phase && p == AppPhase.paired) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPendingShare();
+      });
     }
     _phase = p;
+  }
+
+  void _openPendingShare() {
+    final controller = widget.controller;
+    if (controller.phase != AppPhase.paired) return;
+    final share = controller.takePendingShare();
+    if (share != null) unawaited(_onEvent(share));
+  }
+
+  void _teardownCall() {
+    final call = _activeCall;
+    if (call == null) return;
+    call.removeListener(_onActiveCallChanged);
+    setState(() {
+      _activeCall = null;
+      _callMinimized = false;
+    });
+    scheduleMicrotask(call.dispose);
+  }
+
+  void _onActiveCallChanged() {
+    if (!mounted) return;
+    final snapshot = _activeCall?.snapshot;
+    if (snapshot?.phase == CallPhase.ended) {
+      final notice = snapshot?.notice;
+      _teardownCall();
+      if (notice != null) {
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text(notice)));
+      }
+    }
+  }
+
+  CallMediaPort? _createCallPort() {
+    if (widget.callPortFactory != null) return widget.callPortFactory!();
+    final p = widget.controller.pairing;
+    if (p?.remote != null) {
+      return PaRemoteCallMediaPort(
+        tunnelProvider: widget.controller.ensureRemoteTunnel,
+        ticketProvider: widget.controller.callTicket,
+        deviceId: p!.device.id,
+      );
+    }
+    return null;
+  }
+
+  BrowserMediaPort? _createBrowserPort() {
+    if (widget.browserPortFactory != null) return widget.browserPortFactory!();
+    final p = widget.controller.pairing;
+    if (p?.remote != null) {
+      return PaRemoteBrowserMediaPort(
+        tunnelProvider: widget.controller.ensureRemoteTunnel,
+        deviceId: p!.device.id,
+        authToken: p.token,
+      );
+    }
+    return null;
+  }
+
+  void _startNativeCall({String? callKey, bool withVideo = false}) {
+    if (_activeCall != null) {
+      setState(() => _callMinimized = false);
+      return;
+    }
+    final port = _createCallPort();
+    if (port == null) {
+      _showMessage('通话需要通过 PA Remote 配对');
+      return;
+    }
+    final session = CallSessionController(
+      port,
+      agentName: widget.controller.agentName,
+      avatarPath: widget.controller.avatarPath,
+    );
+    session.addListener(_onActiveCallChanged);
+    setState(() {
+      _activeCall = session;
+      _callMinimized = false;
+    });
+    unawaited(session.start(callKey: callKey, withVideo: withVideo));
+  }
+
+  void _openBrowserTakeover({String? taskId}) {
+    final port = _createBrowserPort();
+    if (port == null) {
+      _showMessage('观看浏览器需要通过 PA Remote 配对');
+      return;
+    }
+    _nav.currentState?.push(MaterialPageRoute<void>(
+      builder: (_) => BrowserTakeoverScreen(
+        port: port,
+        initialTaskId: taskId,
+        enableSmsConsent: widget.controller.androidSync != null,
+      ),
+    ));
+  }
+
+  void _showMessage(String message) {
+    _messenger.currentState?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onChange);
     _sub?.cancel();
+    _activeCall?.removeListener(_onActiveCallChanged);
+    _activeCall?.dispose();
     super.dispose();
   }
 
   Future<void> _onEvent(UiEvent e) async {
-    final ctx = _nav.currentContext;
-    if (ctx == null) return;
     final c = widget.controller;
+    if (e is ActivityDetached) {
+      _nav.currentState?.popUntil((route) => route.isFirst);
+      _teardownCall();
+      return;
+    }
+    final ctx = _nav.currentContext;
+    if (ctx == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _nav.currentContext != null) unawaited(_onEvent(e));
+      });
+      return;
+    }
     switch (e) {
       case Toast():
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text(e.message)));
+        _showMessage(e.message);
       case OpenApproval():
         _nav.currentState!.popUntil((r) => r.isFirst);
-        if (Platform.isAndroid) {
-          await _nav.currentState!.push(MaterialPageRoute<void>(
-            builder: (_) => AndroidDesignScreen(panel: 'Approval', itemKey: e.key),
-          ));
-        } else {
-          await showApprovalSheet(ctx, e.key);
-        }
+        await showApprovalSheet(ctx, e.key);
       case OpenCall():
         if (_openCallKey == e.key) return;
         _openCallKey = e.key;
-        await _nav.currentState!.push(MaterialPageRoute<void>(
+        final incoming = _nav.currentState!.push(PageRouteBuilder<void>(
           fullscreenDialog: true,
-          builder: (_) => Platform.isAndroid
-              ? AndroidDesignScreen(
-                  panel: _callPanel(c, e.key),
-                  itemKey: e.key,
-                )
-              : CallScreen(itemKey: e.key),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => CallScreen(itemKey: e.key),
         ));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _openCallKey == e.key) unawaited(c.androidSync?.revealCallWindow());
+        });
+        await incoming;
+        await c.androidSync?.clearCallWindow();
         _openCallKey = null;
       case ShowShare():
-        c.takePendingShare();
         if (c.phase != AppPhase.paired) return;
+        c.takePendingShare();
         _nav.currentState!.popUntil((r) => r.isFirst);
-        if (Platform.isAndroid) {
-          await _nav.currentState!.push(MaterialPageRoute<void>(
-            builder: (_) => AndroidDesignScreen(panel: 'Share', share: e.payload, externalShare: e.external),
-          ));
-        } else {
-          await showShareSheet(ctx, e.payload, external: e.external);
-        }
+        await showShareSheet(ctx, e.payload, external: e.external);
+      case ActivityDetached():
+        break;
     }
-  }
-
-  String _callPanel(PaController controller, String key) {
-    final item = controller.store.item(key);
-    if (item == null || item.type != ItemType.deliver) return 'Urgent';
-    final call = item.deliver;
-    return call.callExpiresAt == null || call.callTone == 'urgent' ? 'Urgent' : 'MissYou';
   }
 
   @override
   Widget build(BuildContext context) {
     return PaScope(
       controller: widget.controller,
-      openVoiceCall: (address) => setState(() {
-        _voiceAddress = address;
-        _voiceMinimized = false;
-      }),
-      child: MaterialApp(
-        title: 'PA',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        navigatorKey: _nav,
-        scaffoldMessengerKey: _messenger,
-        builder: (context, child) {
-          final address = _voiceAddress;
-          return Stack(fit: StackFit.expand, children: [
-            child!,
-            if (address != null) ...[
-              Offstage(
-                offstage: _voiceMinimized,
-                child: AndroidVoiceCall(
-                  key: ValueKey(address),
-                  address: address,
-                  agent: widget.controller.agentName,
-                  onMinimize: () => setState(() => _voiceMinimized = true),
-                  onEnd: () => setState(() => _voiceAddress = null),
-                ),
-              ),
-              if (_voiceMinimized)
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 8,
-                  left: 0,
-                  right: 0,
-                  child: Center(child: FilledButton(
-                    onPressed: () => setState(() => _voiceMinimized = false),
-                    child: const Text('返回通话'),
-                  )),
-                ),
-            ],
-          ]);
-        },
-        home: const _Root(),
+      onStartNativeCall: _startNativeCall,
+      onOpenBrowserTakeover: _openBrowserTakeover,
+      child: PaSelector<PaAppearance>(
+        selector: PaAppearance.from,
+        builder: (context, appearance, _) => MaterialApp(
+          title: 'PA',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(brightness: Brightness.light, accentIndex: appearance.accentIndex),
+          darkTheme: buildTheme(brightness: Brightness.dark, accentIndex: appearance.accentIndex),
+          themeMode: appearance.themeMode,
+          navigatorKey: _nav,
+          scaffoldMessengerKey: _messenger,
+          builder: (context, child) {
+            final call = _activeCall;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                child!,
+                if (call != null) ...[
+                  Offstage(
+                    offstage: _callMinimized,
+                    child: NativeCallScreen(
+                      key: ValueKey(call),
+                      session: call,
+                      onMinimize: () => setState(() => _callMinimized = true),
+                      onEnded: _teardownCall,
+                    ),
+                  ),
+                  if (_callMinimized)
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top + 8,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: ActiveCallPill(
+                          session: call,
+                          onRestore: () => setState(() => _callMinimized = false),
+                          onHangup: () => unawaited(call.hangup()),
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            );
+          },
+          home: const _Root(),
+        ),
       ),
     );
   }
@@ -176,11 +317,19 @@ class _Root extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = PaScope.of(context);
-    return switch (c.phase) {
-      AppPhase.loading => const Scaffold(body: SizedBox.shrink()),
-      AppPhase.unpaired => Platform.isAndroid ? const AndroidDesignScreen(key: ValueKey('pair'), panel: 'Pair') : const PairScreen(),
-      AppPhase.paired => Platform.isAndroid ? const AndroidDesignScreen(key: ValueKey('home'), panel: 'Home') : const ThreadScreen(),
-    };
+    // The first-meeting page shows once after a fresh pairing ('pair.since'
+    // is only written by a pairing made on this build).
+    return PaSelector<(AppPhase, bool)>(
+      selector: (c) => (
+        c.phase,
+        c.phase == AppPhase.paired && c.store.meta(metMetaKey) == null && c.store.meta('pair.since') != null,
+      ),
+      builder: (_, s, _) => switch (s) {
+        (AppPhase.loading, _) => const Scaffold(body: SizedBox.shrink()),
+        (AppPhase.unpaired, _) => const PairScreen(),
+        (AppPhase.paired, true) => const MeetScreen(),
+        (AppPhase.paired, false) => const ThreadScreen(),
+      },
+    );
   }
 }

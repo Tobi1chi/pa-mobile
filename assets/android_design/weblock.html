@@ -1,0 +1,25 @@
+<div data-screen="WebLock" style="width:390px;height:844px;box-sizing:border-box;position:relative;overflow:hidden;background:linear-gradient(160deg,#2B2F6B 0%,#4C3F8F 45%,#B9789B 80%,#E8A98C 100%);font-family:Inter,'PingFang SC','Noto Sans SC',system-ui,sans-serif;color:#FFFFFF;display:flex;flex-direction:column;padding:14px 12px 28px">
+  <div aria-hidden="true" style="position:absolute;left:-60px;top:180px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(130,150,255,.45) 0%,rgba(130,150,255,0) 70%)"></div>
+  <div aria-hidden="true" style="position:absolute;right:-80px;bottom:120px;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(255,190,150,.4) 0%,rgba(255,190,150,0) 70%)"></div>
+  <div style="position:relative;margin-top:28px;display:flex;flex-direction:column;gap:8px">
+    <section aria-label="浏览器接管通知" style="background:rgba(255,255,255,.9);color:#15161E;border-radius:26px;padding:14px 14px 12px;box-shadow:0 12px 30px rgba(20,10,60,.25);display:flex;flex-direction:column;gap:10px;backdrop-filter:blur(24px)">
+      <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#5A5B6A;padding:0 2px">
+        <img alt="" data-slot="agent-avatar" src="illustration-1.png" style="width:20px;height:20px;border-radius:10px;image-rendering:pixelated"/>
+        <span data-slot="agent-name" style="font-weight:600;color:#15161E">PA</span>
+        <span data-slot="time"></span>
+        <span style="margin-left:auto;height:20px;padding:0 8px;border-radius:10px;background:#FFE9CC;color:#8A4B00;font-weight:600;display:flex;align-items:center">等你</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:3px;padding:0 2px">
+        <span data-slot="title" style="font-size:16px;line-height:22px;font-weight:600">浏览器要你接手</span>
+        <span data-slot="detail" style="font-size:14px;line-height:20px;color:#3A3B48">暂无待接管任务</span>
+      </div>
+      <div style="border-radius:14px;box-shadow:0 0 0 1px rgba(20,20,40,.06)">
+        <div aria-hidden="true" class="pa-browser-frame" data-slot="snapshot" style="height:150px;border-radius:14px">暂无浏览器画面</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button data-slot="take-over" disabled="" style="flex:1.6;height:44px;border-radius:22px;background:#15161E;color:#FFFFFF;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 8px 18px rgba(21,22,30,.25);border:0;text-align:left" type="button"><svg aria-hidden="true" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"></path><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"></path><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0V13"></path><path d="M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.4 14.6a1.5 1.5 0 0 1 2.3-1.9L8 14"></path></svg>我来</button>
+        <button data-slot="later" disabled="" style="flex:1;height:44px;border-radius:22px;border:0;background:#EDEDF2;color:#15161E;font-size:15px;font-weight:500" type="button">晚点</button>
+      </div>
+    </section>
+  </div>
+</div>

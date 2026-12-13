@@ -147,7 +147,7 @@ class ThreadStore {
     _lastSeq = int.tryParse(_meta['lastSeq'] ?? '') ?? 0;
     for (final r in await _db.query('items', orderBy: 'ord')) {
       final it = _rowToItem(r);
-      _items[it.id] = it;
+      _put(it);
       if (it.ord >= _nextOrd) _nextOrd = it.ord + 1;
     }
     for (final r in await _db.query('outbox', orderBy: 'created, rowid')) {
@@ -163,15 +163,51 @@ class ThreadStore {
   /// Highest host `seq` written to this store; goes into `hello.lastSeq`.
   int get lastSeq => _lastSeq;
 
-  List<ThreadItem> get items => _items.values.toList()..sort((a, b) => a.ord.compareTo(b.ord));
+  // Sorted views are cached and rebuilt only after a write: the UI reads them
+  // on every controller notification (typing, RTT, status), so re-sorting the
+  // whole thread each time was O(n log n) per frame-ish event.
+  int _revision = 0;
+  int _cachedAt = -1;
+  List<ThreadItem> _sorted = const [];
+  List<ThreadItem> _thread = const [];
+  List<ThreadItem> _pending = const [];
+
+  /// Bumped on every item write; cheap equality key for selectors.
+  int get revision => _revision;
+
+  void _changed() => _revision++;
+
+  void _put(ThreadItem it) {
+    _items[it.id] = it;
+    _changed();
+  }
+
+  void _ensureViews() {
+    if (_cachedAt == _revision) return;
+    _sorted = List.unmodifiable(_items.values.toList()..sort((a, b) => a.ord.compareTo(b.ord)));
+    _thread = List.unmodifiable(_sorted.where(
+        (i) => i.type != ItemType.approval || ((i.approvalState != null || i.dismissed) && i.data.isNotEmpty)));
+    _pending = List.unmodifiable(_sorted.where((i) => i.isPendingApproval));
+    _cachedAt = _revision;
+  }
+
+  List<ThreadItem> get items {
+    _ensureViews();
+    return _sorted;
+  }
 
   ThreadItem? item(String id) => _items[id];
 
   /// Thread view: everything except approvals still waiting (those are pinned).
-  List<ThreadItem> get threadItems =>
-      items.where((i) => i.type != ItemType.approval || ((i.approvalState != null || i.dismissed) && i.data.isNotEmpty)).toList();
+  List<ThreadItem> get threadItems {
+    _ensureViews();
+    return _thread;
+  }
 
-  List<ThreadItem> get pendingApprovals => items.where((i) => i.isPendingApproval).toList();
+  List<ThreadItem> get pendingApprovals {
+    _ensureViews();
+    return _pending;
+  }
 
   /// Client frames sent but not yet `accepted`, oldest first.
   List<ClientFrame> get outbox => List.unmodifiable(_outbox);
@@ -237,7 +273,7 @@ class ThreadStore {
         await txn.insert('meta', {'k': 'lastSeq', 'v': '$newSeq'}, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
-    _items[next.id] = next;
+    _put(next);
     _lastSeq = newSeq;
     _meta['lastSeq'] = '$newSeq';
     return ApplyResult(item: next, isNew: existing == null);
@@ -263,7 +299,7 @@ class ThreadStore {
       await txn.insert('outbox', {'client_id': m.clientId, 'created': clock.now().millisecondsSinceEpoch, 'json': m.encode()},
           conflictAlgorithm: ConflictAlgorithm.replace);
     });
-    _items[item.id] = item;
+    _put(item);
     _outbox.removeWhere((f) => f.clientId == m.clientId);
     _outbox.add(m);
     return item;
@@ -279,7 +315,8 @@ class ThreadStore {
         await txn.update('items', {'chosen': a.buttonId}, where: 'id = ?', whereArgs: [a.key]);
       }
     });
-    if (target != null) _items[a.key] = target.copyWith(chosenButton: a.buttonId);
+    final current = _items[a.key];
+    if (current != null) _put(current.copyWith(chosenButton: a.buttonId));
     _outbox.removeWhere((f) => f.clientId == a.clientId);
     _outbox.add(a);
   }
@@ -295,7 +332,7 @@ class ThreadStore {
       if (out != null) await txn.update('items', {'accepted': 1}, where: 'id = ?', whereArgs: ['out:$clientId']);
     });
     if (idx >= 0) _outbox.removeAt(idx);
-    if (out != null) _items[out.id] = out.copyWith(accepted: true);
+    if (out != null) _put(out.copyWith(accepted: true));
     return true;
   }
 
@@ -306,7 +343,7 @@ class ThreadStore {
     if (it == null || it.type != ItemType.approval || !it.isPendingApproval) return;
     final next = it.copyWith(dismissed: true, resolvedAt: clock.now().toUtc().toIso8601String(), ord: _nextOrd++);
     await _db.insert('items', _itemToRow(next), conflictAlgorithm: ConflictAlgorithm.replace);
-    _items[key] = next;
+    _put(next);
   }
 
   /// Wipes everything (unpair).
@@ -317,6 +354,7 @@ class ThreadStore {
       await txn.delete('meta');
     });
     _items.clear();
+    _changed();
     _outbox.clear();
     _meta.clear();
     _lastSeq = 0;
