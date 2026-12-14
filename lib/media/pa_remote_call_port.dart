@@ -215,7 +215,6 @@ class PaRemoteCallMediaPort implements CallMediaPort {
   }
 
   /// Applies one pa-voice control message to [s]; null when it changes nothing.
-  @visibleForTesting
   static CallMediaSnapshot? reduceVoiceControl(CallMediaSnapshot s, Map<String, dynamic> j) {
     switch (j['type']) {
       case 'hello.ok':

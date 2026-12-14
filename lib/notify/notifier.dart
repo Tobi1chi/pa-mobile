@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart' show Color;
 
@@ -71,6 +72,8 @@ class LocalNotifier implements Notifier {
   final FlutterLocalNotificationsPlugin _p = FlutterLocalNotificationsPlugin();
   String? _guard;
   Map<String, String?> sound = const {};
+  Map<String, String?> packSound = const {};
+  static const _runtime = MethodChannel('dev.paopen.pa_mobile/runtime');
 
   static const _silent = AndroidNotificationChannel(
     'pa_silent',
@@ -103,7 +106,7 @@ class LocalNotifier implements Notifier {
     _guard = await androidSync?.notificationGuard();
     await _p.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_pa_notification'),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
           requestBadgePermission: false,
@@ -200,11 +203,21 @@ class LocalNotifier implements Notifier {
       NotifyForm.ring => _ring,
       _ => _call,
     };
-    final gentle = form == NotifyForm.call && !isApproval && item.deliver.callTone == 'gentle';
+    final gentle = form == NotifyForm.call && !isApproval && item.deliver.callTone != 'urgent';
     final soundGroup = gentle ? 'gentle' : form == NotifyForm.call ? '4' : form == NotifyForm.ring ? '3' : '2';
-    final tone = form == NotifyForm.silent
-        ? 'silent'
-        : sound[soundGroup] ?? const {'4': 'alarm', 'gentle': 'chime', '3': 'bell'}[soundGroup]!;
+    final choice = form == NotifyForm.silent ? 'silent' : sound[soundGroup];
+    final followsPack = choice == null || choice == 'pack';
+    final path = packSound[soundGroup];
+    String? packed;
+    if (followsPack && path != null) {
+      try {
+        packed = await _runtime.invokeMethod<String>('packSound', {'group': soundGroup, 'path': path});
+      } on PlatformException {
+        // An inaccessible sound must not prevent delivering the notification.
+      }
+    }
+    final tone = !followsPack ? choice : packed != null ? 'pack'
+        : const {'4': 'alarm', 'gentle': 'chime', '3': 'bell'}[soundGroup]!;
     final vibrate = sound['vibrate'] != 'false' && form != NotifyForm.silent;
     final audible = tone != 'silent';
     final details = AndroidNotificationDetails(
@@ -219,7 +232,8 @@ class LocalNotifier implements Notifier {
       },
       silent: !audible && !vibrate,
       playSound: audible,
-      sound: audible ? RawResourceAndroidNotificationSound('pa_$tone') : null,
+      sound: !audible ? null : packed == null
+          ? RawResourceAndroidNotificationSound('pa_$tone') : UriAndroidNotificationSound(packed),
       enableVibration: vibrate,
       color: _accent,
       largeIcon: avatarPath != null ? FilePathAndroidBitmap(avatarPath) : null,
@@ -238,7 +252,13 @@ class LocalNotifier implements Notifier {
       id: notificationIdFor(item.id),
       title: title,
       body: body,
-      notificationDetails: NotificationDetails(android: details),
+      notificationDetails: NotificationDetails(
+        android: details,
+        iOS: DarwinNotificationDetails(
+          presentSound: audible,
+          sound: audible ? packed ?? 'pa_$tone.wav' : null,
+        ),
+      ),
       payload: jsonEncode({
         'key': item.id,
         'approval': isApproval,

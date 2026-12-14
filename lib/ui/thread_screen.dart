@@ -127,42 +127,43 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PaSelector<(_Mode, String?)>(
-      selector: (c) => (
-        c.isOffline ? _Mode.offline : (_Derived.missed(c) != null ? _Mode.missed : _Mode.normal),
-        c.store.meta('ui.texturePath'),
-      ),
-      builder: (context, s, _) {
-        final mode = s.$1;
+    return PaSelector<_Mode>(
+      selector: (c) => c.isOffline ? _Mode.offline : (_Derived.missed(c) != null ? _Mode.missed : _Mode.normal),
+      builder: (context, mode, _) {
         return Scaffold(
           backgroundColor: Colors.transparent,
           resizeToAvoidBottomInset: true,
           body: PaBackdrop(
+            page: 'home',
             variant: switch (mode) {
               _Mode.offline => Backdrop.offline,
               _Mode.missed => Backdrop.missed,
               _Mode.normal => Backdrop.primary,
             },
-            child: _Texture(
-              path: mode == _Mode.offline ? null : s.$2,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: LayoutBuilder(builder: (context, box) {
+                  final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+                  final compact = keyboard || box.maxHeight < 690 || box.maxWidth < 320 ||
+                      MediaQuery.textScalerOf(context).scale(16) > 19;
+                  return Column(
                     children: [
-                      _Header(collapsed: _collapsed),
-                      const SizedBox(height: 20),
-                      _Greeting(mode: mode),
-                      if (_notifOk == false && mode != _Mode.offline)
+                      _Header(collapsed: _collapsed, compact: compact),
+                      if (!compact) ...[
+                        const SizedBox(height: 20),
+                        _Greeting(mode: mode),
+                      ],
+                      if (!compact && _notifOk == false && mode != _Mode.offline)
                         _PermissionRow(onAllow: () async {
                           await PaScope.read(context).requestNotificationPermission();
                           await _checkNotif();
                         }),
-                      Expanded(child: _Stage(mode: mode, collapsed: _collapsed)),
-                      const Composer(),
+                      Expanded(child: _Stage(mode: mode, collapsed: _collapsed, compact: compact)),
+                      Composer(maxLines: box.maxHeight < 325 ? 1 : box.maxHeight < 470 ? 3 : 5),
                     ],
-                  ),
-                ),
+                  );
+                }),
               ),
             ),
           ),
@@ -172,34 +173,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 }
 
-/// Optional texture from a material pack, faint over the backdrop.
-class _Texture extends StatelessWidget {
-  const _Texture({required this.path, required this.child});
-  final String? path;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) {
-    if (path == null) return child;
-    final t = PaTokens.of(context);
-    final size = MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: ResizeImage(FileImage(File(path!)), width: size.width.round(), policy: ResizeImagePolicy.fit),
-          fit: BoxFit.cover,
-          opacity: t.isDark ? .08 : .14,
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Header: board · status pill · avatar
 
 class _Header extends StatelessWidget {
-  const _Header({required this.collapsed});
+  const _Header({required this.collapsed, required this.compact});
+  final bool compact;
   final ValueNotifier<String?> collapsed;
 
   @override
@@ -219,7 +198,7 @@ class _Header extends StatelessWidget {
               onTap: () => openDashboard(context, DashboardPage.board),
             ),
             const SizedBox(width: 8),
-            Expanded(child: Center(child: _StatusPill(collapsed: collapsed))),
+            Expanded(child: Center(child: _StatusPill(collapsed: collapsed, compact: compact))),
             const SizedBox(width: 8),
             const _HeaderAvatar(),
           ],
@@ -336,7 +315,8 @@ class _PulsePainter extends CustomPainter {
 
 /// Center of the header: what she's doing, or the collapsed waiting pill.
 class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.collapsed});
+  const _StatusPill({required this.collapsed, required this.compact});
+  final bool compact;
   final ValueNotifier<String?> collapsed;
 
   @override
@@ -344,9 +324,11 @@ class _StatusPill extends StatelessWidget {
     return ValueListenableBuilder<String?>(
       valueListenable: collapsed,
       builder: (context, collapsedKey, _) => PaSelector<_StatusState>(
-        selector: (c) => _StatusState.of(c, collapsedKey),
+        selector: (c) => _StatusState.of(c, collapsedKey, compact: compact),
         builder: (context, s, _) {
-          final Widget pill = s.waitingKey != null ? _WaitingPill(s: s, collapsed: collapsed) : _ActivityPill(s: s);
+          final Widget pill = s.waitingKey != null
+              ? _WaitingPill(s: s, collapsed: collapsed, compact: compact)
+              : _ActivityPill(s: s);
           return AnimatedSwitcher(
             duration: const Duration(milliseconds: 350),
             switchInCurve: const Cubic(.2, .8, .2, 1),
@@ -377,8 +359,11 @@ class _StatusState {
   final String? waitingKey;
   final int waitingCount;
 
-  static _StatusState of(PaController c, String? collapsedKey) {
+  static _StatusState of(PaController c, String? collapsedKey, {bool compact = false}) {
     final pending = c.pendingApprovals;
+    if (compact && pending.isNotEmpty) {
+      return _StatusState(text: '', waitingKey: pending.first.id, waitingCount: pending.length);
+    }
     if (!c.isOffline && collapsedKey != null && pending.isNotEmpty && pending.first.id == collapsedKey) {
       return _StatusState(text: '', waitingKey: collapsedKey, waitingCount: pending.length);
     }
@@ -461,7 +446,8 @@ class _ActivityPill extends StatelessWidget {
 }
 
 class _WaitingPill extends StatelessWidget {
-  const _WaitingPill({required this.s, required this.collapsed});
+  const _WaitingPill({required this.s, required this.collapsed, required this.compact});
+  final bool compact;
   final _StatusState s;
   final ValueNotifier<String?> collapsed;
   @override
@@ -470,7 +456,14 @@ class _WaitingPill extends StatelessWidget {
     final c = PaScope.read(context);
     final item = c.store.item(s.waitingKey!);
     return Pressable(
-      onTap: () => collapsed.value = null,
+      onTap: () {
+        if (compact) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          showApprovalSheet(context, s.waitingKey!);
+        } else {
+          collapsed.value = null;
+        }
+      },
       semanticLabel: '展开等你处理的事',
       child: Container(
         height: 36,
@@ -485,13 +478,14 @@ class _WaitingPill extends StatelessWidget {
           children: [
             PaIcon(PaIcons.clock, size: 13, color: t.amber),
             const SizedBox(width: 6),
-            EveryMinute(builder: (_) {
+            Flexible(child: EveryMinute(builder: (_) {
               final left = item == null ? null : waitShort(item.approval);
               return Text(
                 left == null ? '${s.waitingCount} 件等你' : '${s.waitingCount} 件等你 · $left',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.amber),
               );
-            }),
+            })),
             const SizedBox(width: 6),
             PaIcon(PaIcons.chevronDown, size: 14, color: t.amber),
           ],
@@ -551,7 +545,8 @@ class _PermissionRow extends StatelessWidget {
 // Stage: hero card over the thread
 
 class _Stage extends StatelessWidget {
-  const _Stage({required this.mode, required this.collapsed});
+  const _Stage({required this.mode, required this.collapsed, required this.compact});
+  final bool compact;
   final _Mode mode;
   final ValueNotifier<String?> collapsed;
 
@@ -568,6 +563,16 @@ class _Stage extends StatelessWidget {
         builder: (context, s, _) {
           final c = PaScope.read(context);
           final firstKey = s.$1;
+          if (compact) {
+            return Column(children: [
+              if (mode == _Mode.offline)
+                TextButton.icon(onPressed: c.retry, icon: const Icon(Icons.refresh), label: const Text('离线 · 重试')),
+              if (mode == _Mode.missed)
+                TextButton(onPressed: c.isOnline ? () => PaScope.startNativeCall(context) : null,
+                    child: const Text('有未接来电 · 打回去')),
+              Expanded(child: _ThreadList(mode: mode, faded: false)),
+            ]);
+          }
           Widget? hero;
           var overlap = true;
           switch (mode) {
@@ -580,7 +585,7 @@ class _Stage extends StatelessWidget {
                   const _OfflineHero(),
                   if (firstKey != null) ...[
                     const SizedBox(height: 12),
-                    OfflineApprovalCard(item: c.store.item(firstKey)!, fallback: _fallbackName(c)),
+                    OfflineApprovalCard(item: c.store.item(firstKey)!),
                   ],
                 ],
               );
@@ -611,8 +616,6 @@ class _Stage extends StatelessWidget {
     );
   }
 }
-
-String _fallbackName(PaController c) => c.store.meta('agent.fallbackChannel') ?? '飞书';
 
 /// Hero entrance: drops from 10px above and .97 scale (0.45s).
 class _Lift extends StatelessWidget {
@@ -696,7 +699,7 @@ class _OfflineHero extends StatelessWidget {
         final (title, sub, action) = switch (stop) {
           StopReason.replaced => ('这台手机在别处又连了一次', '新的连接把这里顶掉了', '在这里重连'),
           StopReason.version => ('主机和 App 对不上了', '更新 App 后再连', null),
-          _ => ('她在家里，手机找不到她', '这段时间她找你改走${_fallbackName(c)}', '重试'),
+          _ => ('手机找不到她', '消息先存本机，重连后自动发送', '重试'),
         };
         return HeroCard(
           tone: HeroTone.offline,
@@ -850,7 +853,8 @@ class _Empty extends StatelessWidget {
 // Composer (§3.1 输入栏)
 
 class Composer extends StatefulWidget {
-  const Composer({super.key});
+  const Composer({super.key, this.maxLines = 5});
+  final int maxLines;
   @override
   State<Composer> createState() => ComposerState();
 }
@@ -904,19 +908,39 @@ class ComposerState extends State<Composer> {
   Future<void> _send() async {
     if (!_hasContent || _sending) return;
     final c = PaScope.read(context);
-    setState(() => _sending = true);
-    try {
-      await c.sendMessage(_text.text, files: List.of(_files), replyTo: _replyTo?.$1);
-      if (!mounted) return;
+    final draft = _text.value;
+    final files = List.of(_files);
+    final reply = _replyTo;
+    final pairing = c.pairing;
+    // The composer belongs to the next message while this one uploads.
+    setState(() {
+      _sending = true;
       _text.clear();
-      setState(() {
-        _files.clear();
-        _replyTo = null;
-      });
+      _files.clear();
+      _replyTo = null;
+    });
+    var sent = false;
+    try {
+      await c.sendMessage(draft.text, files: files, replyTo: reply?.$1);
+      sent = true;
     } on SendException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          if (!sent && identical(pairing, c.pairing)) {
+            if (_text.text.isEmpty) {
+              _text.value = draft.copyWith(composing: TextRange.empty);
+            } else if (draft.text.isNotEmpty) {
+              final merged = '${draft.text}\n${_text.text}';
+              _text.value = TextEditingValue(text: merged, selection: TextSelection.collapsed(offset: merged.length));
+            }
+            _files.insertAll(0, files);
+            _replyTo ??= reply;
+          }
+        });
+      }
     }
   }
 
@@ -978,8 +1002,8 @@ class ComposerState extends State<Composer> {
   /// 「提醒我」「记一下」 pre-fill the opening words.
   void _prefill(String opening) {
     final cur = _text.text;
-    _text.text = cur.startsWith(opening) ? cur : '$opening$cur';
-    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    final next = opening + cur.replaceFirst(RegExp(r'^(提醒我 |记一下：)'), '');
+    _text.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
     _focus.requestFocus();
   }
 
@@ -991,9 +1015,7 @@ class ComposerState extends State<Composer> {
       builder: (context, s, _) {
         final offline = s.$1;
         final online = s.$2;
-        return Container(
-          padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
-          decoration: BoxDecoration(color: t.card, borderRadius: Pa.r28, boxShadow: t.inputShadow),
+        return PaComposerSurface(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1006,60 +1028,77 @@ class ComposerState extends State<Composer> {
               if (_files.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                     children: [
                       for (final f in _files) _StagedFile(file: f, onRemove: () => setState(() => _files.remove(f))),
                     ],
-                  ),
+                  )),
                 ),
-              TextField(
-                controller: _text,
-                focusNode: _focus,
-                minLines: 1,
-                maxLines: 5,
-                textInputAction: TextInputAction.newline,
-                style: PaText.input.copyWith(color: t.ink),
-                cursorColor: t.accent,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 2),
-                  border: InputBorder.none,
-                  hintText: '跟${s.$3 == '她' ? '猫猫' : s.$3}说点什么…',
-                  hintStyle: PaText.input.copyWith(color: t.placeholder),
+              Container(
+                padding: const EdgeInsets.only(left: 6),
+                // maxLines: 1 also filters out pasted line breaks. Limit the
+                // viewport only so a short screen still accepts multiline text.
+                constraints: widget.maxLines == 1
+                    ? BoxConstraints(maxHeight: MediaQuery.textScalerOf(context).scale(PaText.input.fontSize!) * PaText.input.height! + 4)
+                    : null,
+                child: TextField(
+                  controller: _text,
+                  focusNode: _focus,
+                  minLines: 1,
+                  maxLines: widget.maxLines == 1 ? 2 : widget.maxLines,
+                  textInputAction: TextInputAction.newline,
+                  style: PaText.input.copyWith(color: t.ink),
+                  cursorColor: t.accent,
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                    border: InputBorder.none,
+                    hintText: '跟${s.$3 == '她' ? '猫猫' : s.$3}说点什么…',
+                    hintStyle: PaText.input.copyWith(color: t.placeholder),
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Row(
                 children: [
-                  Transform.translate(
-                    offset: const Offset(-6, 0),
-                    child: RoundButton(
-                      icon: PaIcons.plus,
-                      label: '添加图片或文件',
-                      size: 36,
-                      iconSize: 18,
-                      bg: t.card,
-                      fg: t.text2,
-                      shadow: const [],
-                      border: Border.all(color: t.hairline),
-                      onTap: _attach,
-                    ),
+                  RoundButton(
+                    largeTarget: true,
+                    icon: PaIcons.plus,
+                    label: '添加图片或文件',
+                    size: 36,
+                    iconSize: 18,
+                    bg: t.card,
+                    fg: t.text2,
+                    shadow: const [],
+                    border: Border.all(color: t.hairline),
+                    onTap: _attach,
                   ),
                   const SizedBox(width: 2),
-                  PaButton('提醒我', kind: BtnKind.outline, height: 36, fontSize: 13, padding: 12, icon: PaIcons.bell,
-                      onTap: () => _prefill('提醒我 ')),
-                  const SizedBox(width: 8),
-                  PaButton('记一下', kind: BtnKind.outline, height: 36, fontSize: 13, padding: 12, icon: PaIcons.note,
-                      onTap: () => _prefill('记一下：')),
-                  const Spacer(),
+                  Expanded(child: LayoutBuilder(builder: (context, limits) {
+                    final compact = limits.maxWidth < 100 + 6 * MediaQuery.textScalerOf(context).scale(13);
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        PaButton('提醒我', kind: BtnKind.outline, largeTarget: true, height: 36, fontSize: 13,
+                            padding: compact ? 8 : 12, icon: compact ? null : PaIcons.bell,
+                            onTap: () => _prefill('提醒我 ')),
+                        const SizedBox(width: 8),
+                        PaButton('记一下', kind: BtnKind.outline, largeTarget: true, height: 36, fontSize: 13,
+                            padding: compact ? 8 : 12, icon: compact ? null : PaIcons.note,
+                            onTap: () => _prefill('记一下：')),
+                      ]),
+                    );
+                  })),
+                  const SizedBox(width: 6),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),
                     transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                    child: _hasContent
+                    child: _hasContent || _sending
                         ? RoundButton(
                             key: const ValueKey('send'),
+                            largeTarget: true,
                             icon: PaIcons.arrowUp,
                             label: '发送',
                             iconSize: 18,
@@ -1070,6 +1109,7 @@ class ComposerState extends State<Composer> {
                           )
                         : RoundButton(
                             key: ValueKey('voice-$online'),
+                            largeTarget: true,
                             icon: PaIcons.wave,
                             label: offline ? '通话（离线不可用）' : '和她通话',
                             bg: online ? t.ink : (t.isDark ? t.fill : const Color(0xFFE2E2EA)),
@@ -1159,6 +1199,7 @@ class _StagedFile extends StatelessWidget {
 
 /// Opens 看板 / 事件 / 她做了什么.
 void openDashboard(BuildContext context, DashboardPage page) {
+  FocusManager.instance.primaryFocus?.unfocus();
   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DashboardScreen(page)));
 }
 

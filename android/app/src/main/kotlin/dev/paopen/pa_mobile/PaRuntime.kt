@@ -8,20 +8,50 @@ import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
 
-/** The service and the Activity share one Dart isolate and one connection. */
+/** The UI attaches to a process-scoped connection. Only legacy pairings need the Dart isolate. */
 object PaRuntime {
     private var engine: FlutterEngine? = null
     private lateinit var channel: MethodChannel
     private var service: PaSyncService? = null
-    private var activity: MainActivity? = null
-    private var resumed = false
+    @Volatile private var activity: MainActivity? = null
+    @Volatile private var resumed = false
+    internal val visibleActivity: MainActivity? get() = activity?.takeIf { resumed }
+    private lateinit var edge: EdgeBridge
+    private var native: NativeRuntime? = null
+
+    @Synchronized
+    internal fun runtime(context: Context): NativeRuntime {
+        native?.let { return it }
+        val app = context.applicationContext
+        edge = EdgeBridge(app)
+        return NativeRuntime(app, edge).also { native = it }
+    }
+
+    fun nativeState(nextHost: String?, phase: String, offline: Boolean) {
+        if (native?.active != true) return
+        val changed = host != nextHost || phase != connection || offline != waitingForNetwork
+        host = nextHost
+        connection = phase
+        waitingForNetwork = offline
+        startIfVisible()
+        if (changed) service?.updateNotification()
+    }
+
+    fun nativeStopped() {
+        host = null
+        connection = null
+        waitingForNetwork = false
+        if (!starting) service?.stopSelf()
+    }
     private var starting = false
     private var host: String? = null
     private var connection: String? = null
+    private var waitingForNetwork = false
     val notificationTitle: String
-        get() = when (connection) {
-            "online" -> "已连接 · ${host.orEmpty()}"
-            "stopped" -> "连接已中断 · ${host.orEmpty()}"
+        get() = when {
+            connection == "online" -> "已连接 · ${host.orEmpty()}"
+            connection == "stopped" -> "连接已中断 · ${host.orEmpty()}"
+            waitingForNetwork -> "等待网络恢复后重连"
             else -> host?.let { "正在连接 · $it" } ?: "正在恢复主机连接"
         }
 
@@ -30,15 +60,29 @@ object PaRuntime {
         val app = context.applicationContext
         val created = FlutterEngine(app)
         engine = created
+        runtime(app).attach(created.dartExecutor.binaryMessenger)
+        edge.attach(created.dartExecutor.binaryMessenger)
+        PaCallRuntime.register(app, created.dartExecutor.binaryMessenger)
         channel = MethodChannel(created.dartExecutor.binaryMessenger, "dev.paopen.pa_mobile/sync")
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "connection" -> {
+                    if (native?.active == true || app.getSharedPreferences("pa_sync", Context.MODE_PRIVATE).contains("native")) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
                     val nextHost = call.argument<String>("host")
                     val nextConnection = call.argument<String>("phase")
-                    val changed = nextHost != host || nextConnection != connection
+                    val offline = call.argument<Boolean>("offline") == true
+                    val changed = nextHost != host || nextConnection != connection || offline != waitingForNetwork
+                    if ((host != null) != (nextHost != null) || nextHost == null) {
+                        app.getSharedPreferences("pa_sync", Context.MODE_PRIVATE).edit()
+                            .putBoolean("paired", nextHost != null).apply()
+                    }
                     host = nextHost
                     connection = nextConnection
+                    waitingForNetwork = offline
+                    edge.connection(nextConnection == "online")
                     if (host == null) {
                         if (!starting) service?.stopSelf()
                     } else {
@@ -54,7 +98,7 @@ object PaRuntime {
                 "notificationGuard" -> result.success(notificationGuard(app))
                 "clearSignals" -> {
                     DeviceSignals.clear(app)
-                    result.success(null)
+                    edge.unbind(result)
                 }
                 "consumeNotification" -> {
                     activity?.dartReady()
@@ -90,7 +134,9 @@ object PaRuntime {
     fun activityResumed(current: MainActivity) {
         activity = current
         resumed = true
+        edge.resumed()
         startIfVisible()
+        service?.refreshRoute()
     }
 
     fun activityPaused(current: MainActivity) {
@@ -115,11 +161,21 @@ object PaRuntime {
         service = current
         val requested = starting
         starting = false
-        if (requested && host == null) {
+        val prefs = current.getSharedPreferences("pa_sync", Context.MODE_PRIVATE)
+        if (prefs.contains("native") || native?.active == true) {
+            runtime(current).recover()
+        } else if ((requested && host == null) || !prefs.getBoolean("paired", false)) {
             current.stopSelf()
         } else {
             engine(current)
         }
+    }
+
+    fun networkChanged(current: PaSyncService, available: Boolean) {
+        if (service !== current) return
+        if (native?.active == true || current.getSharedPreferences("pa_sync", Context.MODE_PRIVATE).contains("native")) {
+            runtime(current).network(available)
+        } else if (::channel.isInitialized) channel.invokeMethod("networkChanged", available)
     }
 
     fun serviceStopped(current: PaSyncService) {

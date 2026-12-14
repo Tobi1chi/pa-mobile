@@ -1,6 +1,7 @@
 package dev.paopen.pa_mobile
 
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -113,17 +114,34 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paopen.pa_mobile/settings")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "battery" -> {
-                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    "fullScreenAllowed" -> result.success(
+                        if (Build.VERSION.SDK_INT >= 34) getSystemService(NotificationManager::class.java)
+                            .canUseFullScreenIntent() else null,
+                    )
+                    "battery", "notificationSettings", "fullScreenSettings" -> {
+                        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                        val page = when {
+                            call.method == "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            call.method == "fullScreenSettings" && Build.VERSION.SDK_INT >= 34 ->
+                                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+                            Build.VERSION.SDK_INT >= 26 -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            else -> details
+                        }
+                        startActivity(if (page.resolveActivity(packageManager) != null) page else details)
                         result.success(null)
                     }
                     "previewTone" -> {
                         playTone(call.arguments as String)
                         result.success(null)
                     }
-                    "icon" -> {
-                        switchIcon(call.arguments as Int)
-                        result.success(null)
+                    "icon", "currentIcon" -> {
+                        try {
+                            if (call.method == "icon") switchIcon(call.arguments as Int)
+                            result.success(currentIcon())
+                        } catch (_: RuntimeException) {
+                            result.error("icon_unavailable", "无法更新桌面图标", null)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -252,15 +270,37 @@ class MainActivity : FlutterActivity() {
         tonePlayer = MediaPlayer.create(this, resource)?.also { it.start() }
     }
 
+    private val launcherIcons by lazy {
+        listOf("DefaultIcon", "NightIcon", "MinimalIcon").map {
+            ComponentName(this, "${MainActivity::class.java.name.substringBeforeLast('.')}.$it")
+        }
+    }
+
+    private fun currentIcon(): Int? = launcherIcons.indices.singleOrNull { index ->
+        when (packageManager.getComponentEnabledSetting(launcherIcons[index])) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> index == 0
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            else -> false
+        }
+    }
+
     private fun switchIcon(index: Int) {
-        val names = listOf("DefaultIcon", "NightIcon", "MinimalIcon")
-        if (index !in names.indices) return
-        val selected = names[index]
-        fun state(name: String, value: Int) = packageManager.setComponentEnabledSetting(
-            ComponentName(this, "dev.paopen.pa_mobile.$name"), value, PackageManager.DONT_KILL_APP,
-        )
-        state(selected, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-        names.filter { it != selected }.forEach { state(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        require(index in launcherIcons.indices)
+        if (currentIcon() == index) return
+        val flags = PackageManager.DONT_KILL_APP
+        val enable = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        val disable = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.setComponentEnabledSettings(launcherIcons.mapIndexed { i, component ->
+                PackageManager.ComponentEnabledSetting(component, if (i == index) enable else disable, flags)
+            })
+        } else {
+            // On older launchers always keep at least one entry enabled.
+            packageManager.setComponentEnabledSetting(launcherIcons[index], enable, flags)
+            launcherIcons.forEachIndexed { i, component ->
+                if (i != index) packageManager.setComponentEnabledSetting(component, disable, flags)
+            }
+        }
     }
 
     private fun isShare(intent: Intent?): Boolean =

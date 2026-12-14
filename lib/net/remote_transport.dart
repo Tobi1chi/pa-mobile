@@ -100,8 +100,22 @@ class RemoteTunnel {
 
   /// `"lan"` or `"relay"`.
   final String transportPath;
-  final WebSocket _ws;
-  final NoiseSession _noise;
+  /// A view of the platform-owned channel. Closing the view never closes
+  /// the service's connection or creates a second WebSocket.
+  RemoteTunnel.native({
+    required this.transportPath,
+    required Future<void> Function(String) send,
+    required Stream<String> incoming,
+  })  : _ws = null,
+        _noise = null,
+        _relayFramed = false,
+        _nativeSend = send {
+    _sub = incoming.listen(_onWireMessage, onDone: _onDone);
+  }
+
+  Future<void> Function(String)? _nativeSend;
+  final WebSocket? _ws;
+  final NoiseSession? _noise;
   final bool _relayFramed;
   StreamSubscription<dynamic>? _sub;
   bool _closed = false;
@@ -139,6 +153,24 @@ class RemoteTunnel {
     throw lastError ?? const SocketException('no reachable pa-remote endpoint');
   }
 
+  static Future<WebSocket> _dial(Uri uri, HttpClient client, Duration timeout,
+      {Map<String, dynamic>? headers}) async {
+    var expired = false;
+    try {
+      return await WebSocket.connect(uri.toString(), customClient: client, headers: headers)
+          .then((socket) {
+        if (expired) unawaited(socket.close());
+        return socket;
+      }).timeout(timeout, onTimeout: () {
+        expired = true;
+        throw TimeoutException('remote connect', timeout);
+      });
+    } finally {
+      // The upgraded socket is detached from HttpClient.
+      client.close(force: expired);
+    }
+  }
+
   static Future<RemoteTunnel> _connectLan(
     RemoteEndpoint endpoint,
     String deviceId,
@@ -158,7 +190,7 @@ class RemoteTunnel {
         return actual == expectedFp;
       };
     }
-    final ws = await WebSocket.connect(wsUri.toString(), customClient: client).timeout(timeout);
+    final ws = await _dial(wsUri, client, timeout);
     try {
       final (noise, incoming) = await _handshake(
         ws,
@@ -170,7 +202,7 @@ class RemoteTunnel {
       );
       return RemoteTunnel._(ws, noise, false, transportPath: 'lan', incoming: incoming);
     } catch (e) {
-      await ws.close();
+      unawaited(ws.close());
       rethrow;
     }
   }
@@ -191,7 +223,7 @@ class RemoteTunnel {
     if (endpoint.relayToken != null && endpoint.relayToken!.isNotEmpty) {
       headers['Authorization'] = 'Bearer ${endpoint.relayToken}';
     }
-    final ws = await WebSocket.connect(wsUri.toString(), headers: headers).timeout(timeout);
+    final ws = await _dial(wsUri, HttpClient()..connectionTimeout = timeout, timeout, headers: headers);
     try {
       final (noise, incoming) = await _handshake(
         ws,
@@ -203,7 +235,7 @@ class RemoteTunnel {
       );
       return RemoteTunnel._(ws, noise, true, transportPath: 'relay', incoming: incoming);
     } catch (e) {
-      await ws.close();
+      unawaited(ws.close());
       rethrow;
     }
   }
@@ -276,23 +308,32 @@ class RemoteTunnel {
 
   void _sendEnvelope(Map<String, dynamic> env) {
     if (_closed) throw StateError('RemoteTunnel closed');
+    final send = _nativeSend;
+    if (send != null) {
+      unawaited(send(jsonEncode(env)).catchError((Object _) => _onDone()));
+      return;
+    }
     final plain = Uint8List.fromList(utf8.encode(jsonEncode(env)));
-    final ct = _noise.encrypt(plain);
+    final ct = _noise!.encrypt(plain);
     if (_relayFramed) {
-      _ws.add(jsonEncode({'t': 'blob', 'blob': base64Encode(ct)}));
+      _ws!.add(jsonEncode({'t': 'blob', 'blob': base64Encode(ct)}));
     } else {
-      _ws.add(ct);
+      _ws!.add(ct);
     }
   }
 
   void _onWireMessage(dynamic raw) {
     try {
+      if (_nativeSend != null) {
+        _dispatch(jsonDecode(raw as String) as Map<String, dynamic>);
+        return;
+      }
       final Uint8List ct;
       if (_relayFramed) {
         if (raw is! String) return;
         final outer = jsonDecode(raw) as Map<String, dynamic>;
         if (outer['t'] == 'ping') {
-          _ws.add(jsonEncode({'t': 'pong'}));
+          _ws!.add(jsonEncode({'t': 'pong'}));
           return;
         }
         if (outer['t'] != 'blob' || outer['blob'] is! String) return;
@@ -302,8 +343,14 @@ class RemoteTunnel {
         ct = raw is Uint8List ? raw : Uint8List.fromList(raw);
       }
 
-      final plain = _noise.decrypt(ct);
-      final env = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+      final plain = _noise!.decrypt(ct);
+      _dispatch(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
+    } catch (_) {
+      _onDone();
+    }
+  }
+
+  void _dispatch(Map<String, dynamic> env) {
       switch (env['t']) {
         case 'http.res':
           final id = env['id'] as String?;
@@ -363,10 +410,6 @@ class RemoteTunnel {
             }
           }
       }
-    } catch (_) {
-      // Malformed or unauthenticated frame closes the tunnel.
-      _onDone();
-    }
   }
 
   void _onDone({int code = 1006, String reason = 'tunnel-closed'}) {
@@ -540,7 +583,7 @@ class RemoteTunnel {
   Future<void> close() async {
     _onDone();
     await _sub?.cancel();
-    await _ws.close(1000, 'bye');
+    await _ws?.close(1000, 'bye');
   }
 }
 

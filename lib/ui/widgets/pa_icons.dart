@@ -7,6 +7,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 /// One icon: SVG path data plus rects/circles, in a 24×24 box.
 @immutable
 class PaIconData {
@@ -124,9 +126,25 @@ class PaIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = color ?? IconTheme.of(context).color ?? const Color(0xFF15161E);
+    final role = switch (icon) {
+      PaIcons.arrowUp => 'send',
+      PaIcons.plus => 'add',
+      PaIcons.wave => 'voice',
+      PaIcons.board || PaIcons.grid => 'board',
+      PaIcons.gear => 'settings',
+      _ => null,
+    };
+    final asset = role == null ? null : PaTokens.of(context).skin?.icons[role];
+    final vector = CustomPaint(painter: _IconPainter(icon, c, strokeWidth ?? icon.stroke));
     return SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _IconPainter(icon, c, strokeWidth ?? icon.stroke)),
+      child: asset == null ? vector : Image.file(
+        asset,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.none,
+        errorBuilder: (_, _, _) => vector,
+        excludeFromSemantics: true,
+      ),
     );
   }
 }

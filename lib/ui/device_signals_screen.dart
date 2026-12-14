@@ -1,56 +1,77 @@
-// 手机上采集 (NewSetMemory): only what the phone itself collects. Sources the
-// host connects (mail, calendar) are not listed here. Android only.
-
+// Manual, low-detail summaries use the original Android consent settings.
+// These choices never grant a program permission to read the full entity.
 import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../state/pa_controller.dart';
 import 'app.dart';
-import 'theme.dart';
+import 'pa_selectors.dart';
 import 'widgets/common.dart';
 
 const _channel = MethodChannel('dev.paopen.pa_mobile/signals');
+const _sources = {
+  'notifications': ('通知条数', '从开启时起在本机计数，只发送今天的条数，关闭后清零。'),
+  'location': ('粗略位置', '仅发送最近 10 分钟内的位置，精度约 1 公里。'),
+  'steps': ('新增步数', '首次采样记录起点，以后只发送两次采样间的新增步数。'),
+  'usage': ('屏幕使用时长', '仅发送今日应用使用总分钟数，省略应用名称。'),
+};
 
-const _sources = <(String, String, PaIconData)>[
-  ('notifications', '通知', PaIcons.bell),
-  ('location', '位置', PaIcons.pin),
-  ('steps', '运动与步数', PaIcons.walk),
-  ('usage', '屏幕使用', PaIcons.phoneDevice),
-];
+Future<Map<Object?, Object?>> _status() async =>
+    await _channel.invokeMapMethod<Object?, Object?>('status') ?? const {};
 
-/// Sends one fresh sample per enabled + allowed source to the host.
-/// Returns how many were delivered. Silent on failure: the next sync retries.
-Future<int> uploadPhoneSignals(PaController c) async {
-  if (c.androidSync == null || !c.isOnline || c.pairing?.remote == null) return 0;
-  final identity = c.pairing;
-  final status = await _channel.invokeMapMethod<Object?, Object?>('status') ?? const {};
-  var sent = 0;
-  for (final (source, _, _) in _sources) {
-    final state = status[source] as Map?;
-    if (state?['enabled'] != true || state?['allowed'] != true) continue;
-    try {
-      final sample = await _channel.invokeMapMethod<String, Object?>('sample', source);
-      if (sample == null || !identical(c.pairing, identity)) continue;
-      await c.mobileData('/pa-app/mobile/sense', values: {'source': source, ...sample});
-      await _channel.invokeMethod<void>('ack', {'source': source, 'id': sample['id']});
-      sent++;
-    } on Exception {
-      // Kept on the phone; acked only once delivered.
-    }
-  }
-  return sent;
-}
+class PhoneSummaryEntry extends StatefulWidget {
+  const PhoneSummaryEntry({super.key, required this.open});
+  final Future<void> Function(Widget) open;
 
-class PhoneSignalsGrid extends StatefulWidget {
-  const PhoneSignalsGrid({super.key});
   @override
-  State<PhoneSignalsGrid> createState() => _PhoneSignalsGridState();
+  State<PhoneSummaryEntry> createState() => _PhoneSummaryEntryState();
 }
 
-class _PhoneSignalsGridState extends State<PhoneSignalsGrid> with WidgetsBindingObserver {
-  Map<Object?, Object?> _status = const {};
+class _PhoneSummaryEntryState extends State<PhoneSummaryEntry> {
+  String? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final status = await _status();
+    final names = [
+      for (final e in _sources.entries)
+        if ((status[e.key] as Map?)?['enabled'] == true) e.value.$1,
+    ];
+    if (mounted) setState(() => _selected = names.isEmpty ? null : names.join('、'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RowGroup(children: [
+      PaRow(
+        title: '手动发送摘要',
+        subtitle: _selected == null ? '自行选择要发送的信息' : '已选 $_selected',
+        disc: (PaIcons.sync, Disc.grey),
+        onTap: () async {
+          await widget.open(const _PhoneSummaryScreen());
+          if (mounted) await _refresh();
+        },
+      ),
+    ]);
+  }
+}
+
+class _PhoneSummaryScreen extends StatefulWidget {
+  const _PhoneSummaryScreen();
+  @override
+  State<_PhoneSummaryScreen> createState() => _PhoneSummaryScreenState();
+}
+
+class _PhoneSummaryScreenState extends State<_PhoneSummaryScreen> with WidgetsBindingObserver {
+  Map<Object?, Object?> _choices = const {};
+  bool _busy = false;
+  String? _result;
 
   @override
   void initState() {
@@ -67,112 +88,113 @@ class _PhoneSignalsGridState extends State<PhoneSignalsGrid> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+    if (state == AppLifecycleState.resumed && !_busy) unawaited(_refresh());
   }
 
   Future<void> _refresh() async {
-    try {
-      final status = await _channel.invokeMapMethod<Object?, Object?>('status') ?? const {};
-      if (mounted) setState(() => _status = status);
-    } on MissingPluginException {
-      // Not on a device with the signals plugin.
-    }
+    final status = await _status();
+    if (mounted) setState(() => _choices = status);
   }
 
   Future<void> _toggle(String source, bool enabled) async {
-    await _channel.invokeMethod<void>('configure', {'source': source, 'enabled': enabled});
-    await _refresh();
-    if (enabled && mounted) unawaited(uploadPhoneSignals(PaScope.read(context)));
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
+    try {
+      await _channel.invokeMethod<void>('configure', {'source': source, 'enabled': enabled});
+      await _refresh();
+    } on PlatformException {
+      _result = '无法打开授权页面，请在系统设置中检查。';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return PaCard(
-      padding: const EdgeInsets.all(12),
-      child: LayoutBuilder(builder: (context, box) {
-        final w = (box.maxWidth - 8) / 2;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final (source, label, icon) in _sources)
-            SizedBox(
-              width: w,
-              child: _SignalTile(
-                label: label,
-                icon: icon,
-                on: (_status[source] as Map?)?['enabled'] == true,
-                waiting: (_status[source] as Map?)?['enabled'] == true && (_status[source] as Map?)?['allowed'] != true,
-                supported: (_status[source] as Map?)?['supported'] == true,
-                onTap: (v) => _toggle(source, v),
-              ),
-            ),
-        ]);
-      }),
+  Future<void> _send(List<String> selected) async {
+    final c = PaScope.read(context);
+    final identity = c.pairing;
+    if (_busy || !c.isOnline || identity?.remote == null) return;
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
+    var sent = 0;
+    final skipped = <String>[];
+    final failed = <String>[];
+    for (final source in selected) {
+      if (!mounted || !identical(c.pairing, identity)) return;
+      final name = _sources[source]!.$1;
+      try {
+        final sample = await _channel.invokeMapMethod<String, Object?>('sample', source);
+        if (!mounted || !identical(c.pairing, identity)) return;
+        if (sample == null) {
+          skipped.add(name);
+          continue;
+        }
+        await c.mobileData('/pa-app/mobile/sense', values: {'source': source, ...sample});
+        if (!identical(c.pairing, identity)) return;
+        await _channel.invokeMethod<void>('ack', {'source': source, 'id': sample['id']});
+        sent++;
+      } on Exception {
+        failed.add(name);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _result = [
+        '已发送 $sent 项',
+        if (skipped.isNotEmpty) '${skipped.join('、')} 暂无新数据',
+        if (failed.isNotEmpty) '${failed.join('、')} 发送未确认，请重试',
+      ].join('。');
+    });
+  }
+
+  Widget _row(String source, String name, String text) {
+    final state = _choices[source] as Map?;
+    final on = state?['enabled'] == true;
+    final supported = state?['supported'] == true;
+    final waiting = on && state?['allowed'] != true;
+    return PaRow(
+      title: name,
+      subtitle: !supported ? '设备不支持' : waiting ? '尚未授权，点此继续' : text,
+      onTap: waiting && supported && !_busy ? () => _toggle(source, true) : null,
+      chevron: false,
+      trailing: PaSwitch(
+        value: on,
+        label: name,
+        onChanged: _busy || !supported && !on ? null : (v) => _toggle(source, v),
+      ),
     );
   }
-}
-
-class _SignalTile extends StatelessWidget {
-  const _SignalTile({
-    required this.label,
-    required this.icon,
-    required this.on,
-    required this.waiting,
-    required this.supported,
-    required this.onTap,
-  });
-  final String label;
-  final PaIconData icon;
-  final bool on;
-  final bool waiting;
-  final bool supported;
-  final ValueChanged<bool> onTap;
 
   @override
   Widget build(BuildContext context) {
-    final t = PaTokens.of(context);
-    final ink = t.isDark ? t.fill : t.ink;
-    final state = !supported ? '不可用' : (waiting ? '待授权' : (on ? '开' : '关'));
-    return Semantics(
-      button: true,
-      toggled: on,
-      label: '$label，$state',
-      excludeSemantics: true,
-      child: Pressable(
-        onTap: supported ? () => onTap(!on) : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: on ? ink : t.card,
-            borderRadius: BorderRadius.circular(16),
-            border: on ? null : Border.all(color: t.isDark ? t.hairline : const Color(0xFFE6E6EE)),
-            boxShadow: on ? const [BoxShadow(color: Color(0x2E15161E), blurRadius: 14, offset: Offset(0, 6))] : const [],
-          ),
-          child: Opacity(
-            opacity: supported ? 1 : .45,
-            child: Row(children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: on ? Colors.white.withValues(alpha: .14) : t.fill,
-                ),
-                child: Center(child: PaIcon(icon, size: 16, color: on ? Colors.white : t.muted)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w500, color: on ? Colors.white : t.text2)),
-              ),
-              Text(state, style: TextStyle(fontSize: 12, color: on ? Colors.white70 : t.muted)),
-            ]),
+    final selected = [
+      for (final source in _sources.keys)
+        if (_choices[source] case {'enabled': true, 'allowed': true, 'supported': true}) source,
+    ];
+    return PaSubPage(
+      title: '手动发送摘要',
+      subtitle: '仅在点发送时上传',
+      children: [
+        const SectionLabel('选择会保留。这里的开关只用于手动发送，不会授予自动化读取权限。'),
+        if (_choices.isNotEmpty)
+          RowGroup(children: [for (final e in _sources.entries) _row(e.key, e.value.$1, e.value.$2)])
+        else
+          const Center(child: CircularProgressIndicator()),
+        PaSelector<bool>(
+          selector: (c) => c.isOnline && c.pairing?.remote != null,
+          builder: (context, online, _) => PaButton(
+            !online ? '连接主机后可发送' : selected.isEmpty ? '请选择并授权' : '发送 ${selected.length} 项',
+            kind: BtnKind.primary,
+            busy: _busy,
+            onTap: !online || _busy || selected.isEmpty ? null : () => _send(selected),
           ),
         ),
-      ),
+        if (_result != null) SectionLabel(_result!),
+      ],
     );
   }
 }

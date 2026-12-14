@@ -86,7 +86,6 @@ class Connection {
     Backoff? backoff,
     this.pingAfter = const Duration(seconds: 25),
     this.deadAfter = const Duration(seconds: 60),
-    this.tick = const Duration(seconds: 5),
     this.log,
   })  : _connector = connector ?? IoWsChannel.connect,
         _backoff = backoff ?? Backoff();
@@ -97,13 +96,14 @@ class Connection {
   final Backoff _backoff;
   final Duration pingAfter;
   final Duration deadAfter;
-  final Duration tick;
   final void Function(String)? log;
 
   WsChannel? _ch;
   StreamSubscription<String>? _sub;
   Timer? _retryTimer;
   Timer? _heartbeat;
+  Timer? _probeTimeout;
+  bool _hasRoute = true;
   DateTime _lastRx = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime? _lastPing;
   String? _pendingPingTs;
@@ -119,16 +119,22 @@ class Connection {
   // Seq frames are written strictly in arrival order, then acked.
   Future<void> _queue = Future.value();
   int _queued = 0;
+  int? _ackGeneration;
 
   void start() {
     if (_running) return;
     _running = true;
     _backoff.reset();
-    _connect();
+    if (_hasRoute) {
+      _connect();
+    } else {
+      _scheduleReconnect(error: 'offline');
+    }
   }
 
   /// Retry now (user tapped 重试, app came to foreground, network back).
   void retryNow() {
+    if (!_hasRoute) return;
     if (!_running) {
       start();
       return;
@@ -140,11 +146,41 @@ class Connection {
     }
   }
 
+  /// The Android service stays attached to this isolate after the UI leaves.
+  /// A route change can leave a socket half-open without delivering onDone.
+  void networkChanged(bool available) {
+    _hasRoute = available;
+    if (!_running) return;
+    if (!available) {
+      _retryTimer?.cancel();
+      if (_snap.lastError != 'offline') _drop(_generation, error: 'offline');
+    } else {
+      checkConnection(routeChanged: true);
+    }
+  }
+
+  void checkConnection({bool routeChanged = false}) {
+    if (!_running || !_hasRoute) return;
+    if (phase == ConnPhase.waiting) {
+      retryNow();
+      return;
+    }
+    if (!isOnline || _probeTimeout != null) return;
+    if (!routeChanged && clock.now().difference(_lastRx) < const Duration(seconds: 10)) return;
+    final gen = _generation;
+    _probeTimeout = Timer(const Duration(seconds: 6), () {
+      if (_generation == gen) _drop(gen, error: 'probe');
+    });
+    _sendPing();
+  }
+
   Future<void> stop() async {
     _running = false;
     _generation++;
     _retryTimer?.cancel();
     _heartbeat?.cancel();
+    _probeTimeout?.cancel();
+    _probeTimeout = null;
     await _sub?.cancel();
     _sub = null;
     final ch = _ch;
@@ -167,6 +203,7 @@ class Connection {
   }
 
   Future<void> _connect() async {
+    if (!_hasRoute) return;
     final gen = ++_generation;
     _set(ConnSnapshot(phase: ConnPhase.connecting, attempt: _backoff.attempt, rtt: _snap.rtt));
     WsChannel ch;
@@ -189,20 +226,28 @@ class Connection {
     _sub = ch.messages.listen(
       (raw) => _onRaw(gen, raw),
       onDone: () => _onClosed(gen, ch),
-      onError: (_) {},
+      onError: (_) => _drop(gen, error: 'socket'),
       cancelOnError: false,
     );
-    _heartbeat?.cancel();
-    _heartbeat = Timer.periodic(tick, (_) => _onTick(gen));
+    _armHeartbeat(gen);
     _set(ConnSnapshot(phase: ConnPhase.authenticating, attempt: _backoff.attempt, rtt: _snap.rtt));
     _send(HelloFrame(token: config.token, device: config.device, lastSeq: delegate.lastSeq));
   }
 
-  void _send(Frame f) => _ch?.send(f.encode());
+  void _send(Frame f) {
+    try {
+      _ch?.send(f.encode());
+    } on Exception {
+      _drop(_generation, error: 'send');
+    }
+  }
 
   void _onRaw(int gen, String raw) {
     if (gen != _generation) return;
     _lastRx = clock.now();
+    _probeTimeout?.cancel();
+    _probeTimeout = null;
+    _armHeartbeat(gen);
     final Frame f;
     try {
       f = Frame.decode(raw);
@@ -239,6 +284,7 @@ class Connection {
     _backoff.reset();
     _enqueue(gen, () async {
       if (w.hostSeq < delegate.lastSeq) await delegate.hostSeqBehind(w.hostSeq);
+      if (gen != _generation) return;
       delegate.welcome(w);
       _set(ConnSnapshot(phase: ConnPhase.online, rtt: _snap.rtt));
       for (final f in delegate.pendingClientFrames()) {
@@ -255,14 +301,16 @@ class Connection {
       try {
         if (gen != _generation) return;
         await job();
+        if (ack && gen == _generation) _ackGeneration = gen;
       } catch (e) {
         log?.call('frame handling failed: $e');
-        return;
+        if (ack) _drop(gen, error: 'store');
       } finally {
         _queued--;
       }
-      // Cumulative ack once the burst of writes drains.
-      if (ack && _queued == 0 && gen == _generation) {
+      // An accepted frame can be the last write after a replay burst.
+      if (_queued == 0 && _ackGeneration == _generation) {
+        _ackGeneration = null;
         _send(AckFrame(delegate.lastSeq));
       }
     });
@@ -280,6 +328,16 @@ class Connection {
     _send(PingFrame(ts));
   }
 
+  // Only wake at an actual ping or silence deadline, never every five seconds.
+  void _armHeartbeat(int gen) {
+    _heartbeat?.cancel();
+    final last = _lastPing;
+    final ping = (last != null && last.isAfter(_lastRx) ? last : _lastRx).add(pingAfter);
+    final dead = _lastRx.add(deadAfter);
+    final next = ping.isBefore(dead) ? ping : dead;
+    _heartbeat = Timer(next.difference(clock.now()), () => _onTick(gen));
+  }
+
   void _onTick(int gen) {
     if (gen != _generation || _ch == null) return;
     final now = clock.now();
@@ -292,9 +350,11 @@ class Connection {
     if (silent >= pingAfter && (_lastPing == null || now.difference(_lastPing!) >= pingAfter)) {
       _sendPing();
     }
+    if (_generation == gen) _armHeartbeat(gen);
   }
 
   void _drop(int gen, {String? error}) {
+    if (gen != _generation || !_running) return;
     final ch = _ch;
     _teardown();
     ch?.close(1000);
@@ -303,6 +363,8 @@ class Connection {
   }
 
   void _teardown() {
+    _probeTimeout?.cancel();
+    _probeTimeout = null;
     _heartbeat?.cancel();
     _heartbeat = null;
     _sub?.cancel();
@@ -312,6 +374,7 @@ class Connection {
 
   void _onClosed(int gen, WsChannel ch) {
     if (gen != _generation) return;
+    _generation++;
     _teardown();
     final code = ch.closeCode;
     log?.call('closed: $code');
@@ -336,6 +399,10 @@ class Connection {
 
   void _scheduleReconnect({String? error}) {
     if (!_running) return;
+    if (!_hasRoute) {
+      _set(const ConnSnapshot(phase: ConnPhase.waiting, lastError: 'offline'));
+      return;
+    }
     final delay = _backoff.next();
     _retryTimer?.cancel();
     _set(ConnSnapshot(

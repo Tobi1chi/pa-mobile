@@ -35,6 +35,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
   bool _rendererReady = false;
   bool _hasVideoStream = false;
   bool _disposed = false;
+  int _generation = 0;
 
   RemoteTunnel? _tunnel;
   RTCPeerConnection? _pc;
@@ -65,6 +66,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
   Future<void> _ensureRenderer() async {
     if (_rendererReady) return;
     await _renderer.initialize();
+    if (_disposed) return _renderer.dispose();
     _rendererReady = true;
   }
 
@@ -110,22 +112,23 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
 
   @override
   Future<void> connect({String? initialTaskId}) async {
+    final generation = ++_generation;
+    bool active() => !_disposed && generation == _generation;
     await _closePeerOnly();
+    if (!active()) return;
     _emit(_current.copyWith(mode: BrowserControlMode.connecting, clearLease: true, clearError: true));
     try {
       await _ensureRenderer();
+      if (!active()) return;
       final tunnel = await tunnelProvider();
+      if (!active()) return;
       _tunnel = tunnel;
-      await _tunnelCloseSub?.cancel();
       _tunnelCloseSub = tunnel.onClosed.listen((_) {
-        _emit(_current.copyWith(
-          mode: BrowserControlMode.disconnected,
-          clearLease: true,
-          error: '远程隧道已断开，写权限已收回',
-        ));
+        if (active()) _disconnect('远程隧道已断开，写权限已收回');
       });
 
       final tasks = await _fetchTasks(tunnel);
+      if (!active()) return;
       if (tasks.isEmpty) {
         _emit(const BrowserMediaSnapshot(mode: BrowserControlMode.disconnected, error: '主机暂无可观看的浏览器'));
         return;
@@ -140,6 +143,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       _emit(_current.copyWith(tasks: tasks, activeTaskId: target.taskId));
 
       final iceServers = await tunnel.fetchIceServers();
+      if (!active()) return;
       final pc = await createPeerConnection({
         'iceServers': iceServers.isEmpty
             ? [
@@ -147,6 +151,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
               ]
             : iceServers.map((s) => s.toWebRtcMap()).toList(),
       });
+      if (!active()) return await pc.dispose();
       _pc = pc;
 
       final sessionId = 'br-${uuidV4()}';
@@ -158,6 +163,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       );
 
       pc.onTrack = (RTCTrackEvent event) {
+        if (!active()) return;
         if (event.track.kind == 'video' && event.streams.isNotEmpty) {
           _renderer.srcObject = event.streams.first;
           _hasVideoStream = true;
@@ -166,6 +172,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       };
 
       pc.onIceCandidate = (RTCIceCandidate cand) {
+        if (!active()) return;
         final raw = cand.candidate;
         if (raw == null || raw.isEmpty) return;
         tunnel.sendRtcIce(
@@ -177,7 +184,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       };
 
       pc.onConnectionState = (RTCPeerConnectionState state) {
-        if (_disposed) return;
+        if (!active()) return;
         switch (state) {
           case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
             if (_current.mode == BrowserControlMode.connecting) {
@@ -186,20 +193,22 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
           case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
           case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
-            _emit(_current.copyWith(
-              mode: BrowserControlMode.disconnected,
-              clearLease: true,
-              error: '画面连接已断开，写权限已自动收回',
-            ));
+            _disconnect('画面连接已断开，写权限已自动收回');
           default:
             break;
         }
       };
 
       final dc = await pc.createDataChannel('browser-input', RTCDataChannelInit());
+      if (!active()) return await dc.close();
       _inputDc = dc;
+      dc.onDataChannelState = (state) {
+        if (active() && state == RTCDataChannelState.RTCDataChannelClosed) {
+          _disconnect('输入连接已断开，写权限已收回');
+        }
+      };
       dc.onMessage = (RTCDataChannelMessage msg) {
-        if (msg.isBinary) return;
+        if (!active() || msg.isBinary) return;
         try {
           final parsed = jsonDecode(msg.text) as Map<String, dynamic>;
           if (parsed['ok'] == false && parsed['error'] == 'read-only' && _current.mode == BrowserControlMode.takenOver) {
@@ -214,6 +223,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
 
       final offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (!active()) return;
       final answer = await tunnel.sendRtcOffer(
         sessionId: sessionId,
         kind: 'browser',
@@ -222,13 +232,10 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
         windowId: target.windowId,
       );
       await pc.setRemoteDescription(RTCSessionDescription(answer.sdp, 'answer'));
+      if (!active()) return;
       _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, clearError: true));
-    } catch (e) {
-      _emit(_current.copyWith(
-        mode: BrowserControlMode.disconnected,
-        clearLease: true,
-        error: '无法连接浏览器画面：$e',
-      ));
+    } catch (_) {
+      if (active()) _disconnect('无法连接浏览器画面');
     }
   }
 
@@ -253,13 +260,17 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
 
   @override
   Future<void> pause() async {
+    final generation = _generation;
     await _postBrowserControl('pause');
+    if (_disposed || generation != _generation) return;
     _emit(_current.copyWith(mode: BrowserControlMode.paused, clearLease: true));
   }
 
   @override
   Future<void> resume() async {
+    final generation = _generation;
     await _postBrowserControl('resume');
+    if (_disposed || generation != _generation) return;
     _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true));
   }
 
@@ -268,6 +279,9 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     final tunnel = _tunnel;
     final task = _current.tasks.where((t) => t.taskId == taskId).firstOrNull;
     if (tunnel == null || tunnel.isClosed || task == null || !task.supportsTakeover) return null;
+    final generation = _generation;
+    bool active() => !_disposed && generation == _generation && !tunnel.isClosed;
+    String? grantedToken;
 
     _emit(_current.copyWith(mode: BrowserControlMode.requestingTakeover, clearLease: true, clearError: true));
     try {
@@ -279,6 +293,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
         body: Uint8List.fromList(utf8.encode(jsonEncode({'action': 'takeOver'}))),
       );
       if (ctrlRes.status != 200) {
+        if (!active()) return null;
         final message = ctrlRes.status == 409 ? '浏览器仍处于接管中，请稍后重试' : '主机未确认接管';
         _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, error: message));
         return null;
@@ -286,7 +301,13 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       final decoded = jsonDecode(ctrlRes.bodyText) as Map<String, dynamic>;
       final leaseToken = decoded['token'];
       if (decoded['takenOver'] != true || leaseToken is! String || leaseToken.isEmpty) {
+        if (!active()) return null;
         _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, error: '主机未确认接管'));
+        return null;
+      }
+      grantedToken = leaseToken;
+      if (!active()) {
+        unawaited(_release(tunnel, taskId, leaseToken));
         return null;
       }
 
@@ -303,12 +324,14 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
         }))),
       );
       if (leaseRes.status != 200 || (jsonDecode(leaseRes.bodyText) as Map)['granted'] != true) {
-        await _postBrowserControl('handBack', token: leaseToken);
+        unawaited(_release(tunnel, taskId, leaseToken));
+        if (!active()) return null;
         _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, error: '接管授权被拒绝'));
         return null;
       }
-      if (tunnel.isClosed || _disposed || _current.activeTaskId != task.taskId ||
+      if (!active() || _current.activeTaskId != task.taskId ||
           _current.mode != BrowserControlMode.requestingTakeover) {
+        unawaited(_release(tunnel, taskId, leaseToken));
         return null;
       }
 
@@ -321,8 +344,9 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       );
       _emit(_current.copyWith(mode: BrowserControlMode.takenOver, lease: lease, clearError: true));
       return lease;
-    } catch (e) {
-      _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, error: '请求接管失败：$e'));
+    } catch (_) {
+      if (grantedToken != null) unawaited(_release(tunnel, taskId, grantedToken));
+      if (active()) _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, error: '请求接管失败'));
       return null;
     }
   }
@@ -330,7 +354,18 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
   @override
   Future<void> handBack(String leaseId) async {
     final tunnel = _tunnel;
-    if (tunnel != null && !tunnel.isClosed) {
+    final generation = _generation;
+    final lease = _current.lease;
+    if (lease == null || lease.leaseId != leaseId) return;
+    _emit(_current.copyWith(mode: BrowserControlMode.handingBack, clearLease: true));
+    if (tunnel != null) await _release(tunnel, lease.taskId, leaseId);
+    if (!_disposed && generation == _generation) {
+      _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true));
+    }
+  }
+
+  Future<void> _release(RemoteTunnel tunnel, String taskId, String leaseId) async {
+    if (!tunnel.isClosed) {
       try {
         await tunnel.request(
           'DELETE',
@@ -338,16 +373,16 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
           headers: _authHeaders,
           body: Uint8List.fromList(utf8.encode(jsonEncode({
             'leaseToken': leaseId,
-            'taskId': _current.activeTask?.taskId,
+            'taskId': taskId,
             'reason': 'hand-back',
           }))),
         );
       } catch (_) {}
       try {
-        await _postBrowserControl('handBack', token: leaseId);
+        await tunnel.request('POST', '/pa-ui/browser/control', headers: _authHeaders,
+          body: utf8.encode(jsonEncode({'action': 'handBack', 'token': leaseId})));
       } catch (_) {}
     }
-    _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true));
   }
 
   double get _remoteWidth => _renderer.videoWidth > 0 ? _renderer.videoWidth.toDouble() : defaultWidth.toDouble();
@@ -402,27 +437,47 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     );
   }
 
-  Future<void> _closePeerOnly() async {
+  void _disconnect(String reason) {
+    _generation++;
+    final lease = _current.lease;
+    _emit(_current.copyWith(mode: BrowserControlMode.disconnected, clearLease: true, error: reason));
+    unawaited(_closePeerOnly(lease));
+  }
+
+  Future<void> _closePeerOnly([BrowserLease? oldLease]) async {
     final sid = _sessionId;
+    final tunnel = _tunnel;
+    final lease = oldLease ?? _current.lease;
+    final pc = _pc;
+    final dc = _inputDc;
+    final ice = _iceSub;
+    final close = _tunnelCloseSub;
+    _tunnel = null;
     _sessionId = null;
-    if (sid != null && _tunnel != null && !_tunnel!.isClosed) {
-      _tunnel!.closeRtcSession(sid);
-    }
-    await _iceSub?.cancel();
+    _tunnelCloseSub = null;
     _iceSub = null;
-    await _inputDc?.close();
     _inputDc = null;
-    await _pc?.close();
     _pc = null;
     _hasVideoStream = false;
     if (_rendererReady) _renderer.srcObject = null;
+    if (tunnel != null && !tunnel.isClosed) {
+      if (lease != null) unawaited(_release(tunnel, lease.taskId, lease.leaseId));
+      if (sid != null) tunnel.closeRtcSession(sid);
+    }
+    await close?.cancel();
+    await ice?.cancel();
+    try {
+      await dc?.close();
+      await pc?.close();
+    } finally {
+      await pc?.dispose();
+    }
   }
 
   @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    await _tunnelCloseSub?.cancel();
     await _closePeerOnly();
     if (_rendererReady) {
       await _renderer.dispose();

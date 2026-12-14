@@ -30,7 +30,41 @@ private fun settings(context: Context) = context.getSharedPreferences("pa_signal
 private fun day() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
 
 class PaNotificationCounter : NotificationListenerService() {
+    private val keys = mutableSetOf<String>()
+
+    override fun onListenerConnected() {
+        EdgeNode.listener = this
+        if (EdgeNode.current?.allowed("phone.notifications") == true) {
+            activeNotifications?.forEach { keys.add(it.key) }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        if (EdgeNode.listener === this) EdgeNode.listener = null
+        keys.clear()
+    }
+
+    override fun onDestroy() {
+        onListenerDisconnected()
+        super.onDestroy()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        keys.remove(sbn.key)
+        deliver(sbn, "notification.removed")
+    }
+
+    private fun deliver(sbn: StatusBarNotification, event: String) {
+        val node = EdgeNode.current ?: return
+        if (sbn.packageName != packageName && node.allowed("phone.notifications")) {
+            node.event("phone.notifications", event, sbn.edgeNotification())
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (EdgeNode.current?.allowed("phone.notifications") == true) {
+            deliver(sbn, if (keys.add(sbn.key)) "notification.posted" else "notification.updated")
+        }
         val prefs = settings(this)
         if (sbn.packageName == packageName || !prefs.getBoolean("notifications", false)) return
         val today = day()

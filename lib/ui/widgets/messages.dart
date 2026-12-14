@@ -222,15 +222,18 @@ class HerMessage extends StatelessWidget {
     final d = item.deliver;
     final briefing = d.kind == DeliverKind.briefing;
     final width = MediaQuery.sizeOf(context).width;
-    final fg = dim ? t.ink.withValues(alpha: .5) : t.ink;
+    final tint = t.skin?.components['bubble.agent']?.color;
+    final ink = tint == null ? t.ink : legibleOn(tint, t.ink);
+    final fg = dim ? t.ink.withValues(alpha: .5) : ink;
     final call = DateTime.tryParse(d.callExpiresAt ?? '');
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: briefing ? (width - 72).clamp(220, 300) : (width - 92).clamp(200, 280)),
       padding: briefing ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
+      decoration: paSurface(
+        t, dim ? null : 'bubble.agent',
         color: dim ? t.card.withValues(alpha: .55) : t.card,
-        borderRadius: _herRadius,
-        boxShadow: dim || (!briefing && d.kind == DeliverKind.reply) ? null : t.cardShadow,
+        radius: _herRadius,
+        shadow: dim || (!briefing && d.kind == DeliverKind.reply) ? null : t.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,6 +376,9 @@ class MyMessage extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     var bg = queued && offline ? t.offlineBubble : t.myBubble;
     if (dim) bg = bg.withValues(alpha: .5);
+    final role = dim || (queued && offline) ? null : 'bubble.user';
+    final tint = t.skin?.components[role]?.color;
+    final fg = tint == null ? t.myBubbleFg : legibleOn(tint, t.myBubbleFg);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
@@ -384,8 +390,8 @@ class MyMessage extends StatelessWidget {
             Container(
               constraints: BoxConstraints(maxWidth: (width - 120).clamp(180, 240)),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: bg, borderRadius: _myRadius),
-              child: Text(m.text, style: PaText.body.copyWith(color: t.myBubbleFg)),
+              decoration: paSurface(t, role, color: bg, radius: _myRadius),
+              child: Text(m.text, style: PaText.body.copyWith(color: fg)),
             ),
           if (queued)
             Padding(
@@ -442,7 +448,7 @@ class TypingBubble extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          decoration: BoxDecoration(color: t.card, borderRadius: _herRadius),
+          decoration: paSurface(t, 'bubble.agent', color: t.card, radius: _herRadius),
           child: TypingDots(size: 6, color: t.muted),
         ),
       ),

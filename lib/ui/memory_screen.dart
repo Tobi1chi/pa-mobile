@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../net/host_api.dart';
 import '../util/uuid.dart';
 import 'app.dart';
-import 'device_signals_screen.dart';
 import 'format.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -259,12 +258,6 @@ class _MemoryScreenState extends State<MemoryScreen> {
     }
   }
 
-  Future<void> _syncNow() async {
-    if (_busy) return;
-    await _refresh();
-    if (mounted) unawaited(uploadPhoneSignals(_controller));
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
@@ -275,7 +268,7 @@ class _MemoryScreenState extends State<MemoryScreen> {
     return PaSubPage(
       title: '隐私与记忆',
       subtitle: count == null ? (_offline ? '暂时读不到电脑' : '正在读取…') : '她记住了 $count 件',
-      trailing: _SyncPill(busy: _busy, offline: _offline, syncedAt: _syncedAt, onTap: _syncNow),
+      trailing: _SyncPill(busy: _busy, offline: _offline, syncedAt: _syncedAt, onTap: _refresh),
       children: [
         _SearchField(controller: _search, onSubmit: _refresh),
         if (categories.isNotEmpty) ...[
@@ -310,10 +303,6 @@ class _MemoryScreenState extends State<MemoryScreen> {
               onTap: _busy ? null : () => _showBatches(batches),
             ),
           ]),
-        if (_controller.androidSync != null) ...[
-          const SectionLabel('手机上采集'),
-          const PhoneSignalsGrid(),
-        ],
         RowGroup(children: [
           PaRow(title: '导出全部记忆', minHeight: 52, onTap: _offline ? null : _export),
         ]),
@@ -399,6 +388,7 @@ class _CategoryChip extends StatelessWidget {
       selected: selected,
       child: Pressable(
         onTap: onTap,
+        largeTarget: true,
         child: Container(
           height: 38,
           padding: const EdgeInsets.only(left: 14, right: 6),

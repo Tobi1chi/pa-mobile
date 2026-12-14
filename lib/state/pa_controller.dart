@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import '../net/connection.dart';
@@ -22,8 +23,11 @@ import '../protocol/frames.dart';
 import '../protocol/pair_uri.dart';
 import '../share/share_channel.dart';
 import '../store/thread_store.dart';
+import '../ui/resource_pack.dart';
 import '../util/uuid.dart';
 import 'credentials.dart';
+import 'edge_sync.dart';
+import 'native_runtime.dart';
 
 enum AppPhase { loading, unpaired, paired }
 
@@ -83,6 +87,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     this.platform = 'android',
     this.connectionFactory,
     this.androidSync,
+    this.native,
   });
 
   final CredentialStore credentials;
@@ -90,6 +95,15 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   final HostApi api;
   final Notifier notifier;
   final AndroidSync? androidSync;
+  final NativeRuntime? native;
+  bool get nativeActive => native != null && pairing?.remote != null;
+  bool _binding = false;
+  late final EdgeSync? edge = androidSync == null ? null : EdgeSync(
+    (batch) => mobileData('/pa-app/mobile/edge/sync', values: batch),
+    nativeRefresh: native == null ? null : () {
+      if (nativeActive) unawaited(native!.refreshEdge());
+    },
+  );
   final ShareChannel? share;
   final WsConnector? connector;
 
@@ -103,9 +117,12 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   AppPhase phase = AppPhase.loading;
   Pairing? pairing;
   late ThreadStore store;
+  late final packs = ResourcePackManager(store, refreshSoundPreferences, supportDir: supportDir);
   Connection? _conn;
   RemoteTunnel? _tunnel;
   Future<RemoteTunnel>? _openingTunnel;
+  int _routeGeneration = 0;
+  bool _hasRoute = true;
   ConnSnapshot connState = const ConnSnapshot(phase: ConnPhase.idle);
 
   /// Set while we can't reach the host; cleared on welcome.
@@ -162,12 +179,26 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       activityDetached: () {
         _events.add(const ActivityDetached());
       },
+      networkChanged: (available) {
+        _hasRoute = available;
+        if (_disposed || pairing == null) return;
+        if (!available) {
+          _routeGeneration++;
+          _openingTunnel = null;
+        }
+        _conn?.networkChanged(available);
+      },
     );
-    if (androidSync != null) {
+    if (androidSync != null || native != null) {
       foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     }
     WidgetsBinding.instance.addObserver(this);
     store = await openStore();
+    try {
+      await packs.init();
+    } on Exception {
+      packs.warning = '本机材质包读取失败，使用默认外观';
+    }
     final p = store.meta('notify.prefs');
     if (p != null) prefs = NotifyPrefs.fromJson(jsonDecode(p) as Map<String, dynamic>);
     refreshSoundPreferences();
@@ -176,10 +207,16 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     if (path != null && File(path).existsSync()) avatarPath = path;
 
     pairing = await credentials.load();
+    final revoked = store.meta('native.revoked');
+    if (pairing != null && revoked != null && revoked == store.meta('edge.scope')) {
+      await unpair(reason: '配对已被主机撤销，请重新扫码');
+    }
+    if (!nativeActive) await native?.unbind();
+    await _bindEdge();
     phase = pairing == null ? AppPhase.unpaired : AppPhase.paired;
     notifyListeners();
     if (pairing != null) {
-      _startConnection();
+      await _startConnection();
     } else {
       _syncService();
     }
@@ -206,13 +243,31 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   }
 
   void _syncService() {
+    if (nativeActive) return;
     final p = pairing;
-    unawaited(androidSync?.connection(p?.baseUrl.host, connState.phase));
+    edge?.connection(p?.remote != null && isOnline);
+    unawaited(androidSync?.connection(p?.baseUrl.host, connState.phase,
+        offline: connState.lastError == 'offline'));
+  }
+
+  Future<void> _bindEdge() async {
+    if (pairing?.remote == null) return edge?.bind(null);
+    // The local store is cleared on every pairing change. Never reuse the
+    // device ID or credentials as a program namespace.
+    var scope = store.meta('edge.scope');
+    if (scope == null) {
+      scope = uuidV4();
+      await store.setMeta('edge.scope', scope);
+    }
+    if (!nativeActive) await edge?.bind(scope);
   }
 
   void refreshSoundPreferences() {
     final local = notifier;
     if (local is LocalNotifier) {
+      local.packSound = {
+        for (final key in ['4', 'gentle', '3']) key: store.meta('pack.sound.$key'),
+      };
       local.sound = {
         for (final key in ['4', 'gentle', '3', '2', 'vibrate']) key: store.meta('ui.sound.$key'),
       };
@@ -230,6 +285,8 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   @override
   void dispose() {
     _disposed = true;
+    native?.dispose();
+    edge?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _conn?.stop();
     unawaited(_tunnel?.close());
@@ -242,17 +299,90 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     final fg = state == AppLifecycleState.resumed;
     if (fg == foreground) return;
     foreground = fg;
-    if (fg && connState.phase == ConnPhase.waiting) _conn?.retryNow();
+    if (nativeActive) {
+      if (!_binding && connState.lastError != 'native-bind') unawaited(native!.visibility(fg));
+      if (fg && connState.lastError == 'native-bind') {
+        unawaited(_startConnection());
+      } else if (fg) {
+        unawaited(_reloadNative());
+      }
+    } else if (fg) {
+      _conn?.checkConnection();
+    }
     notifyListeners();
   }
 
-  void _startConnection() {
+  Future<void> _reloadNative([String? key]) async {
+    final scope = store.meta('edge.scope');
+    if (scope == null || !nativeActive) return;
+    await store.refreshNative(scope, id: key);
+    notifyListeners();
+  }
+
+  Future<void> _receiveNative(Frame frame, bool isNew) async {
+    final bound = pairing;
+    switch (frame) {
+      case SeqFrame():
+        await _reloadNative(frame.key);
+        if (!identical(bound, pairing)) return;
+        final item = store.item(frame.key);
+        if (item != null) await _present(frame, ApplyResult(item: item, isNew: isNew));
+      case AcceptedFrame():
+        await _reloadNative('out:${frame.clientId}');
+      case WelcomeFrame():
+        welcome(frame);
+        await _reloadNative();
+      default:
+        ephemeral(frame);
+    }
+  }
+
+  Future<void> _startConnection() async {
     final p = pairing!;
+    _everOnline = false;
+    if (nativeActive) {
+      if (_binding) return;
+      _binding = true;
+      try {
+        final keys = await credentials.clientNoiseKeypair();
+        if (!identical(p, pairing)) return;
+        final initialForeground = foreground;
+        await native!.bind(
+          pairing: p,
+          keys: keys,
+          scope: store.meta('edge.scope')!,
+          dbPath: store.path,
+          foreground: foreground,
+          onState: (s, path) {
+            if (!identical(p, pairing)) return;
+            if (s.phase == ConnPhase.online) {
+              if (remoteTunnel == null) _tunnel = native!.tunnel(path ?? 'relay');
+            } else {
+              unawaited(_tunnel?.close());
+              _tunnel = null;
+            }
+            stateChanged(s);
+          },
+          onFrame: _receiveNative,
+          onCallHandled: () => _reloadNative(),
+        );
+        if (!identical(p, pairing)) return;
+        if (initialForeground != foreground) await native!.visibility(foreground);
+        await _reloadNative();
+      } on PlatformException {
+        if (identical(p, pairing)) {
+          stateChanged(const ConnSnapshot(phase: ConnPhase.waiting, lastError: 'native-bind'));
+        }
+      } finally {
+        _binding = false;
+      }
+      return;
+    }
     final cfg = ConnectionConfig(baseUrl: p.baseUrl, token: p.token, device: p.device);
     final effectiveConnector = connector ?? (p.remote == null ? null : _remoteWsConnector(p));
     _conn = connectionFactory?.call(cfg, this) ??
         Connection(config: cfg, delegate: this, connector: effectiveConnector, log: (s) => debugPrint('[conn] $s'));
-    _everOnline = false;
+    if (!_hasRoute) _conn!.networkChanged(false);
     _conn!.start();
   }
 
@@ -267,19 +397,21 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     if (_disposed || p == null || p.remote == null) {
       throw StateError('当前设备未通过 pa-remote 配对');
     }
-    return _openingTunnel ??= _connectTunnel(p).whenComplete(() {
-      if (identical(pairing, p)) _openingTunnel = null;
+    if (nativeActive) throw const SocketException('等待主机连接');
+    final generation = _routeGeneration;
+    return _openingTunnel ??= _connectTunnel(p, generation).whenComplete(() {
+      if (identical(pairing, p) && generation == _routeGeneration) _openingTunnel = null;
     });
   }
 
-  Future<RemoteTunnel> _connectTunnel(Pairing p) async {
+  Future<RemoteTunnel> _connectTunnel(Pairing p, int generation) async {
     final kp = await credentials.clientNoiseKeypair();
     final tunnel = await RemoteTunnel.connect(
       endpoint: p.remote!,
       deviceId: p.device.id,
       clientKeypair: kp,
     );
-    if (_disposed || !identical(pairing, p)) {
+    if (_disposed || !identical(pairing, p) || generation != _routeGeneration) {
       await tunnel.close();
       throw StateError('配对已变更');
     }
@@ -294,6 +426,10 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       };
 
   Future<void> retry() async {
+    if (nativeActive) {
+      if (connState.lastError == 'native-bind') return _startConnection();
+      return native!.retry();
+    }
     if (connState.phase == ConnPhase.stopped && connState.stopReason == StopReason.replaced) {
       _startConnection();
     } else {
@@ -333,20 +469,29 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   }
 
   Future<void> _finishPairing(Pairing p, PairResult res) async {
+    await native?.unbind();
     pairing = null;
+    await edge?.bind(null);
     _openingTunnel = null;
     await _conn?.stop();
     await _conn?.idle;
+    _conn = null;
     await _tunnel?.close();
     _tunnel = null;
-    await store.clear();
+    await credentials.clear();
+    await store.clear(keepAppearance: true);
     await notifier.cancelAll();
+    _pendingTap = null;
+    avatarPath = null;
+    _everOnline = false;
+    connState = const ConnSnapshot(phase: ConnPhase.idle);
     await credentials.save(p);
     await store.setMeta('agent.name', res.agent.name);
     await store.setMeta('agent.avatarUrl', res.agent.avatarUrl);
     await store.setMeta('notify.prefs', jsonEncode(prefs.toJson()));
     await store.setMeta('pair.since', DateTime.now().toUtc().toIso8601String());
     pairing = p;
+    await _bindEdge();
     welcomePending = true;
     unpairedReason = null;
     phase = AppPhase.paired;
@@ -355,8 +500,8 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     waiting = 0;
     offlineSince = null;
     notifyListeners();
-    unawaited(_refreshAvatar());
-    _startConnection();
+    await _startConnection();
+    if (!nativeActive) unawaited(_refreshAvatar());
   }
 
   String get defaultDeviceName => platform == 'ios' ? '我的 iPhone' : '我的 Android 手机';
@@ -370,9 +515,11 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   /// removed there (protocol v1 has no app-initiated unpair).
   Future<void> unpair({String? reason}) async {
     if (pairing == null) return;
+    await native?.unbind();
     pairing = null;
     _openingTunnel = null;
     _syncService();
+    await edge?.bind(null);
     await androidSync?.clearSignals();
     final connection = _conn;
     _conn = null;
@@ -381,7 +528,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     await connection?.stop();
     await connection?.idle;
     await credentials.clear();
-    await store.clear();
+    await store.clear(keepAppearance: true);
     await notifier.cancelAll();
     avatarPath = null;
     unpairedReason = reason;
@@ -427,6 +574,14 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     }
     if (!identical(pairing, p)) throw SendException('配对已变更，请重新发送');
     final m = MessageFrame(clientId: uuidV4(), text: text.trim(), attachments: attachments, replyTo: replyTo, topic: topic);
+    if (nativeActive) {
+      try {
+        await native!.enqueue(m, local);
+      } on PlatformException {
+        throw SendException('未能保存消息，草稿已保留');
+      }
+      return _reloadNative('out:${m.clientId}');
+    }
     await store.addOutgoing(m, localPaths: local);
     _conn?.sendClientFrame(m);
     notifyListeners();
@@ -449,6 +604,15 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     }
     final a = ActionFrame(clientId: uuidV4(), key: key, buttonId: buttonId);
     try {
+      if (nativeActive) {
+        try {
+          await native!.enqueue(a);
+        } on PlatformException {
+          _events.add(const Toast('未能提交，请确认审批是否仍有效'));
+        }
+        await _reloadNative(key);
+        return;
+      }
       await store.addAction(a);
     } finally {
       if (approval) _submittingApprovals.remove(key);
@@ -459,7 +623,12 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   /// Put a pinned approval away by hand (answered elsewhere, no state came).
   Future<void> dismissApproval(String key) async {
-    await store.dismissApproval(key);
+    if (nativeActive) {
+      await native!.dismiss(key);
+      await _reloadNative(key);
+    } else {
+      await store.dismissApproval(key);
+    }
     unawaited(notifier.cancel(key));
     notifyListeners();
   }
@@ -562,8 +731,14 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     notifyListeners();
   }
 
+  @override
+  void didChangePlatformBrightness() {
+    if (_ready) unawaited(packs.refreshMode());
+  }
+
   Future<void> setUiPreference(String key, String? value) async {
     await store.setMeta('ui.$key', value);
+    if (key == 'display') await packs.refreshMode();
     notifyListeners();
   }
 
@@ -658,7 +833,10 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   @override
   Future<void> storeSeqFrame(SeqFrame frame) async {
-    final res = await store.applySeqFrame(frame);
+    await _present(frame, await store.applySeqFrame(frame));
+  }
+
+  Future<void> _present(SeqFrame frame, ApplyResult res) async {
     if (frame is ApprovalStateFrame) unawaited(notifier.cancel(frame.key));
     if (res.isNew && frame is! ApprovalStateFrame) {
       final at = DateTime.tryParse(res.item.at);
@@ -680,7 +858,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       }
       if (form == NotifyForm.callInApp) {
         _events.add(OpenCall(res.item.id));
-      } else if (form != NotifyForm.none) {
+      } else if (form != NotifyForm.none && !nativeActive) {
         unawaited(notifier.show(res.item, form, agentName: agentName, avatarPath: avatarPath));
       }
     }
@@ -738,9 +916,11 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   @override
   void stateChanged(ConnSnapshot s) {
-    final previousPhase = connState.phase;
+    final previous = connState;
     connState = s;
-    if (previousPhase != s.phase) _syncService();
+    if (previous.phase != s.phase || (previous.lastError == 'offline') != (s.lastError == 'offline')) {
+      _syncService();
+    }
     switch (s.phase) {
       case ConnPhase.online:
         _everOnline = true;
@@ -784,6 +964,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       final dir = await dirFn();
       final file = File('${dir.path}/avatar-${notificationIdFor(target.toString())}.png');
       await file.writeAsBytes(bytes, flush: true);
+      if (!identical(pairing, p)) return;
       final old = avatarPath;
       avatarPath = file.path;
       await store.setMeta('agent.avatarPath', file.path);

@@ -41,7 +41,9 @@ class AgentAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final r = BorderRadius.circular(radius ?? size / 2);
+    final tokens = PaTokens.of(context);
+    final avatar = tokens.skin?.components['avatar'];
+    final r = BorderRadius.circular(avatar?.radius ?? radius ?? size / 2);
     Widget img = Image(
       image: provider(path, size, dpr),
       width: size,
@@ -67,7 +69,17 @@ class AgentAvatar extends StatelessWidget {
         child: img,
       );
     }
-    final clipped = ClipRRect(borderRadius: r, child: img);
+    if (avatar?.color case final color?) {
+      img = ColoredBox(color: color, child: img);
+    }
+    Widget clipped = ClipRRect(borderRadius: r, child: img);
+    if (avatar?.texture != null) {
+      clipped = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: paSurface(tokens, 'avatar', color: Colors.transparent, radius: BorderRadius.zero),
+        child: clipped,
+      );
+    }
     if (ring == null) return clipped;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -110,10 +122,14 @@ class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final animation = PaTokens.of(context).skin?.thinking;
+    final period = animation == null ? const Duration(milliseconds: 1200)
+        : Duration(milliseconds: animation.frames.length * animation.frameMs);
     if (MediaQuery.disableAnimationsOf(context)) {
-      _c.value = .4;
+      _c.value = animation == null ? .4 : 0;
       _c.stop();
-    } else if (!_c.isAnimating) {
+    } else if (!_c.isAnimating || _c.duration != period) {
+      _c.duration = period;
       _c.repeat();
     }
   }
@@ -133,8 +149,32 @@ class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.color ?? PaTokens.of(context).brand;
+    final tokens = PaTokens.of(context);
+    final color = widget.color ?? tokens.brand;
     final s = widget.size;
+    final animation = tokens.skin?.thinking;
+    if (animation != null) {
+      // Reuse each image widget between frame boundaries.
+      final frames = [
+        for (final file in animation.frames)
+          Image.file(
+            file,
+            gaplessPlayback: true,
+            excludeFromSemantics: true,
+            filterQuality: FilterQuality.none,
+            errorBuilder: (_, _, _) => CustomPaint(painter: _DotsPainter(_c, color, s)),
+          ),
+      ];
+      return RepaintBoundary(
+        child: SizedBox.square(
+          dimension: s * 3 + 6,
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) => frames[(_c.value * frames.length).floor() % frames.length],
+          ),
+        ),
+      );
+    }
     return RepaintBoundary(
       child: SizedBox(
         width: s * 3 + 6,

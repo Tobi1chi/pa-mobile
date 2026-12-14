@@ -6,15 +6,14 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../net/openrayneo.dart';
-import '../util/uuid.dart';
 import 'app.dart';
-import 'material_pack.dart';
+import 'pack_screen.dart';
 import 'menu_sheet.dart';
 import 'pa_selectors.dart';
 import 'theme.dart';
@@ -61,10 +60,30 @@ class AppearanceScreen extends StatefulWidget {
 class _AppearanceScreenState extends State<AppearanceScreen> {
   late final _c = PaScope.read(context);
   bool _busy = false;
+  bool _switchingIcon = false;
+  int? _icon;
+
+  Future<void> _readIcon([int? choice]) async {
+    if (_switchingIcon) return;
+    setState(() => _switchingIcon = true);
+    try {
+      final active = await _settings.invokeMethod<int>(choice == null ? 'currentIcon' : 'icon', choice);
+      if (!mounted) return;
+      setState(() => _icon = active);
+      if (choice != null) {
+        _toast(context, active == choice ? '已切换，桌面可能需要几秒刷新' : '图标未切换，请重试');
+      }
+    } on PlatformException {
+      if (mounted) _toast(context, '无法读取或切换桌面图标，请重试');
+    } finally {
+      if (mounted) setState(() => _switchingIcon = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    if (_c.androidSync != null) unawaited(_readIcon());
     if (_c.pairing?.remote != null && _c.isOnline) _perform(_c.syncMobileIdentity, feedback: false);
   }
 
@@ -137,18 +156,17 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PaSelector<(PaAppearance, String, String?, bool, String, String?, String?)>(
+    return PaSelector<(PaAppearance, String, String?, bool, String, String?)>(
       selector: (c) => (
         PaAppearance.from(c),
         c.agentName,
         c.avatarPath,
         c.isOnline,
         hostLabel(c),
-        c.store.meta('ui.icon'),
         c.store.meta('ui.avatarPreset'),
       ),
       builder: (context, v, _) {
-        final (look, name, avatar, online, host, icon, preset) = v;
+        final (look, name, avatar, online, host, preset) = v;
         final t = PaTokens.of(context);
         final android = _c.androidSync != null;
         return PaSubPage(
@@ -163,7 +181,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
               onAvatar: _upload,
               onName: () => _editName(name),
             ),
-            const _MaterialPackRow(),
+            const MaterialPackRow(),
             PaCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -207,9 +225,15 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                 Padding(
                   padding: const EdgeInsets.all(4),
                   child: Wrap(spacing: 16, children: [
+                    if (look.pack != null)
+                      ChoiceChip(
+                        label: const Text('跟随材质包'),
+                        selected: !look.manualAccent,
+                        onSelected: (_) => _c.setUiPreference('theme', null),
+                      ),
                     for (var i = 0; i < _accentSwatches.length; i++)
                       _Selectable(
-                        selected: look.accentIndex == i,
+                        selected: (look.manualAccent || look.pack == null) && look.accentIndex == i,
                         radius: 18,
                         label: _accentSwatches[i].$1,
                         onTap: () => _c.setUiPreference('theme', '$i'),
@@ -244,13 +268,10 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                       for (final (i, label) in [(0, '默认'), (1, '夜间'), (2, '极简')])
                         Column(mainAxisSize: MainAxisSize.min, children: [
                           _Selectable(
-                            selected: (icon ?? '0') == '$i',
+                            selected: _icon == i,
                             radius: 16,
                             label: label,
-                            onTap: () async {
-                              await _settings.invokeMethod<void>('icon', i);
-                              await _c.setUiPreference('icon', '$i');
-                            },
+                            onTap: _switchingIcon || _icon == i ? null : () => _readIcon(i),
                             child: _AppIcon(i),
                           ),
                           const SizedBox(height: 6),
@@ -480,145 +501,11 @@ class _DashedBorder extends CustomPainter {
   bool shouldRepaint(_DashedBorder old) => old.color != color || old.radius != radius;
 }
 
-class _MaterialPackRow extends StatefulWidget {
-  const _MaterialPackRow();
-
-  @override
-  State<_MaterialPackRow> createState() => _MaterialPackRowState();
-}
-
-class _MaterialPackRowState extends State<_MaterialPackRow> {
-  bool _importing = false;
-
-  Future<void> _import() async {
-    setState(() => _importing = true);
-    final controller = PaScope.read(context);
-    final pairing = controller.pairing;
-    try {
-      final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['zip']);
-      final path = picked.firstOrNull?.path;
-      if (!mounted || path == null) return;
-      final pack = await MaterialPack.read(File(path));
-      if (!mounted) return;
-      final apply = await showDialog<bool>(
-        context: context,
-        builder: (ctx) {
-          final t = PaTokens.of(ctx);
-          return AlertDialog(
-            title: Text(pack.name, style: PaText.name.copyWith(color: t.ink)),
-            content: SizedBox(
-              width: 300,
-              height: 180,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: t.pageGradient,
-                  image: DecorationImage(
-                    image: ResizeImage(MemoryImage(pack.texture), width: 600),
-                    fit: BoxFit.cover,
-                    opacity: t.isDark ? .08 : .14,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Center(child: PaCard(child: Text('首屏材质预览'))),
-              ),
-            ),
-            actions: [
-              PaButton('取消', kind: BtnKind.text, fg: t.muted, onTap: () => Navigator.pop(ctx)),
-              PaButton('应用', kind: BtnKind.text, fg: t.ink, onTap: () => Navigator.pop(ctx, true)),
-            ],
-          );
-        },
-      );
-      if (!mounted || apply != true || !identical(controller.pairing, pairing)) return;
-      final directory = await getApplicationSupportDirectory();
-      final file = File('${directory.path}/texture-${uuidV4()}.png');
-      await file.writeAsBytes(pack.texture, flush: true);
-      if (!identical(controller.pairing, pairing)) {
-        await file.delete();
-        return;
-      }
-      final old = controller.store.meta('ui.texturePath');
-      await controller.setUiPreference('texturePath', file.path);
-      await controller.setUiPreference('textureName', pack.name);
-      if (old != null) await _delete(old);
-    } on Exception catch (error) {
-      if (mounted) _toast(context, error is FormatException ? error.message : '读不了这个材质包');
-    } finally {
-      if (mounted) setState(() => _importing = false);
-    }
-  }
-
-  Future<void> _delete(String path) async {
-    final file = File(path);
-    if (await file.exists()) await file.delete();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = PaScope.read(context);
-    final t = PaTokens.of(context);
-    return PaSelector<(String?, String?)>(
-      selector: (c) => (c.store.meta('ui.texturePath'), c.store.meta('ui.textureName')),
-      builder: (context, v, _) {
-        final (texture, name) = v;
-        return PaCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SizedBox(
-            height: 56,
-            child: Row(children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: const SweepGradient(
-                    startAngle: 0,
-                    endAngle: math.pi * 2,
-                    transform: GradientRotation(200 * math.pi / 180 - math.pi / 2),
-                    colors: [Color(0xFF4655D4), Color(0xFFC2538A), Color(0xFFE07B2A), Color(0xFF1F9D63), Color(0xFF4655D4)],
-                  ),
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0x8CFFFFFF), width: 2),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('材质包', style: TextStyle(fontSize: 15, color: t.ink)),
-                  Text(texture == null ? '默认' : (name ?? '已导入'), style: TextStyle(fontSize: 12, color: t.muted)),
-                ]),
-              ),
-              if (texture != null) ...[
-                PaButton('恢复默认', kind: BtnKind.text, height: 34, fg: t.muted, onTap: _importing ? null : () async {
-                  await controller.setUiPreference('texturePath', null);
-                  await controller.setUiPreference('textureName', null);
-                  await _delete(texture);
-                }),
-                const SizedBox(width: 4),
-              ],
-              PaButton(
-                '导入',
-                kind: BtnKind.primary,
-                icon: PaIcons.download,
-                height: 34,
-                shadow: true,
-                busy: _importing,
-                onTap: _importing ? null : _import,
-              ),
-            ]),
-          ),
-        );
-      },
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // 声音
 
 const _tones = {
+  'pack': '跟随材质包',
   'alarm': '警报',
   'chime': '风铃',
   'bell': '叮咚',
@@ -644,14 +531,34 @@ class _SoundScreenState extends State<SoundScreen> {
     ('3', '提醒', 'bell', Tier.remind),
   ];
 
-  void _preview(String tone) {
-    if (tone != 'silent') _settings.invokeMethod<void>('previewTone', tone);
+  AudioPlayer? _sample;
+
+  @override
+  void dispose() {
+    unawaited(_sample?.dispose());
+    super.dispose();
+  }
+
+  Future<void> _preview(String tone, String group) async {
+    final path = _c.store.meta('pack.sound.$group');
+    await _sample?.stop();
+    if (!mounted || tone == 'silent') return;
+    if (tone == 'pack' && path != null) {
+      final player = _sample ??= AudioPlayer();
+      try {
+        await player.play(DeviceFileSource(path), ctx: AudioContextConfig(respectSilence:true).build());
+      } on Exception {
+        if (mounted) _toast(context, '无法试听这个声音');
+      }
+    } else if (Platform.isAndroid) {
+      await _settings.invokeMethod<void>('previewTone', tone);
+    }
   }
 
   Future<void> _choose(String group, String tone) async {
-    await _c.setUiPreference('sound.$group', tone);
+    await _c.setUiPreference('sound.$group', tone == 'pack' ? null : tone);
     _c.refreshSoundPreferences();
-    _preview(tone);
+    if (mounted) await _preview(tone, group);
   }
 
   @override
@@ -659,9 +566,9 @@ class _SoundScreenState extends State<SoundScreen> {
     final t = PaTokens.of(context);
     return PaSelector<(String, String, String, bool)>(
       selector: (c) => (
-        c.store.meta('ui.sound.4') ?? 'alarm',
-        c.store.meta('ui.sound.gentle') ?? 'chime',
-        c.store.meta('ui.sound.3') ?? 'bell',
+        c.store.meta('ui.sound.4') ?? (c.store.meta('pack.sound.4') != null ? 'pack' : 'alarm'),
+        c.store.meta('ui.sound.gentle') ?? (c.store.meta('pack.sound.gentle') != null ? 'pack' : 'chime'),
+        c.store.meta('ui.sound.3') ?? (c.store.meta('pack.sound.3') != null ? 'pack' : 'bell'),
         c.store.meta('ui.sound.vibrate') != 'false',
       ),
       builder: (context, s, _) {
@@ -675,7 +582,7 @@ class _SoundScreenState extends State<SoundScreen> {
               for (final (key, label, _, tier) in _groups)
                 PaRow(
                   title: label,
-                  leading: _PlayDisc(tier.fg, tier.bg, onTap: () => _preview(current[key]!)),
+                  leading: _PlayDisc(tier.fg, tier.bg, onTap: () => _preview(current[key]!, key)),
                   value: _tones[current[key]] ?? '',
                   onTap: () => setState(() => _open = _open == key ? null : key),
                 ),
@@ -707,7 +614,7 @@ class _SoundScreenState extends State<SoundScreen> {
                       Text(open.$2, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: open.$4.fg)),
                     ]),
                   ),
-                  for (final tone in _tones.keys.where((k) => k != 'silent' || open.$1 != '4'))
+                  for (final tone in _tones.keys.where((k) => (k != 'silent' || open.$1 != '4') && (k != 'pack' || _c.store.meta('pack.sound.${open.$1}') != null)))
                     Pressable(
                       scale: .985,
                       onTap: () => _choose(open.$1, tone),

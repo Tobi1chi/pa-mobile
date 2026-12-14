@@ -1,0 +1,62 @@
+# 手机边缘节点同步 v1
+
+一期接口约定。主仓的[设计与验收场景](https://github.com/Tobi1chi/DSH-OpenPA/blob/main/docs/design/mobile-edge.md)定义功能范围。程序运行在 Android 本地，Flutter 复用已配对连接交换命令和回执。旧版手动采集继续走原接口。
+
+## 传输
+
+`POST /pa-app/mobile/edge/sync` 走现有鉴权及加密通道。服务端只信任经配对鉴权得到的设备 ID。命令、回执、授权、离线队列均与设备及配对关系绑定，解绑后停止上一主机的任务，切换主机不得继承上次的授权或待发数据。
+
+手机发送示例
+
+```json
+{
+  "v": 1,
+  "capabilities": {"entities":["phone.battery"],"services":["phone.vibrate"],"permissions":["phone.battery"]},
+  "results": [{"id":"c1","ok":true,"value":{"state":71}}],
+  "reports": [{"id":"r1","at":1797134400000,"kind":"report","data":{"entity":"phone.battery","state":71}}]
+}
+```
+
+主机响应示例
+
+```json
+{
+  "v":1,
+  "ackResults":["c1"],
+  "ackReports":["r1"],
+  "commands":[{"id":"c2","expiresAt":1797134460000,"request":{"tool":"observe","action":"read","entity":"phone.battery"}}]
+}
+```
+
+时间统一为 Unix 毫秒，示例值仅用于说明格式。能力清单在首次连接、重连或变化时发送。无新数据时省略可选字段。失败回执形如 `{"id":"c2","ok":false,"error":"permission_denied"}`。唤醒上报的 kind 为 `wake`，另带简短的 `reason`。常规 report 只更新状态和变化记录。原始外部内容不得被当成主人的指令。
+
+## 交付语义
+
+空闲同步间隔 18 秒。命令返回后短时间加快查询，收到原生通知时按 180 毫秒批次合并，持续产生数据也保留首个批次的截止时间。消息和来电走独立的实时通道。关闭感知后停止感知轮询，保留消息连接。已开启的自动化按下一次到期时刻调度，只有无法通过事件回调更新的已订阅实体才使用短周期采样。
+
+- 已授权的摘要实体成功再次观测且值未变时，约每 20 分钟自动续报一次，标记 `data.freshnessOnly: true`。主机只更新观测时间，不计入变化或唤醒。主动上报与实际变化不加这个标记。
+- 撤权时删除待发的观测内容。已成功执行但尚未上传的回执仅发送 `{"id":"c1","ok":true,"redacted":true}`，移除原始返回值。失败或结果未知时仍返回错误码，主机按原命令 ID 去重。
+
+- 已连接且手机启用时同步，先送本地积压的结果和摘要。执行完尽快回传，断网退避。应用退出前台后本地事件和计划继续由 Android 宿主管理。
+- 每次下发有独立 ID，区别于程序和自动化的 ID。命令过期后禁止执行。重复收到同一命令时返回已有结果，禁止重复调用服务。已开始的动作若因崩溃结果未知，报告未知并等待重新决策。
+- 只清理已确认的记录。上报按设备和记录 ID 去重，旧状态不得回写覆盖较新的状态。过期唤醒与已撤销权限的数据不得补发。
+- 请求的 tool 支持 node、observe、service、script、watch。observe 使用 read、sample 或 history，service 使用 call 和 name、params。script 和 watch 使用程序或自动化管理命令，watch 的触发、条件与动作放入 automation。唯一设备可自动选择，多台设备需明确目标。
+
+## 管理入口
+
+手机本地可查看权限、运行状态和最近失败原因，暂停独立于网络。使用者控制系统授权与 Runtime 开关，远程命令无法自行扩大权限。默认不读取通知正文、位置等敏感信息。诊断记录不保存配对口令、通知正文或定位原文。
+
+## Flutter 与 Android
+
+Android 在共享 FlutterEngine 上注册 `MethodChannel('dev.paopen.pa_mobile/edge')`。参数是 Map，使用默认编解码。结果是原生 Map、List、基础值或 null。失败通过 PlatformException.code 传递。每次配对生成新的本地 UUID 作为 scope，随配对持久化，旧版配对升级时补生成。勿用 token、设备 ID 或主机名代替。只在已确认的 PA Remote 配对下同步。
+
+| 方法 | 入参 | 返回 |
+| --- | --- | --- |
+| bind | {scope} | null。配对恢复或切换后、开始同步前调用，传 null scope 解绑并停用旧任务 |
+| status | 无 | {bound, enabled, online, lastSync, pending, permissions, entities, services, states, lastError}。时间为毫秒，权限为 [{id, enabled, allowed, supported}]，实体和服务为字符串列表，states 为最近观测列表 |
+| grant | {id, enabled} | null。仅手机前台可用，触发必要的系统申请，返回前台后重读 status。runtime 是总开关，单独关掉不会忘记分项选择 |
+| command | 请求本身，如 {tool:"script", action:"list"} | 本地操作结果，支持 [脚本和自动化](sense-runtime.md)、observe 和 service。observe 的 sample 和 history 参数放在 options |
+| batch | {scope, refresh} | 上文的手机请求，暂停或未绑定时为 null。连接后首次请求 refresh 为 true，此后为 false |
+| accept | {scope, response} | 接受同步响应并执行命令，返回 bool 表示是否有待发记录 |
+
+Android 通过同一通道调用 Dart 的 `dirty`（无需参数）提示出站队列或能力变化。Flutter 在线时合并触发，空闲轮询与重连退避由 Flutter 管理，发送前确认 scope 仍对应当前配对。切换配对要取消在途请求或丢弃迟到结果。旧的 clearSignals 也会停用并解绑本地节点。权限列表的 enabled 代表用户开关，allowed 代表 Android 系统许可。系统拒绝时用户可再次点击授权或转到设置。

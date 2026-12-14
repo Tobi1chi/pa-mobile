@@ -7,11 +7,58 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 
 class PaSyncService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var currentNetwork: Network? = null
+    private val checkRoute = Runnable {
+        val route = connectivity.activeNetwork
+        if (currentNetwork != route) {
+            currentNetwork = route
+            PaRuntime.networkChanged(this, route != null)
+        }
+    }
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        private fun changed() {
+            // Wi-Fi handoff may emit a loss and availability in either order.
+            main.removeCallbacks(checkRoute)
+            main.postDelayed(checkRoute, 600)
+        }
+        override fun onAvailable(network: Network) = changed()
+        override fun onLost(network: Network) = changed()
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = changed()
+    }
+    private val wake = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED &&
+                getSystemService(PowerManager::class.java).isDeviceIdleMode) return
+            currentNetwork = connectivity.activeNetwork
+            PaRuntime.networkChanged(this@PaSyncService, currentNetwork != null)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        currentNetwork = connectivity.activeNetwork
+        if (Build.VERSION.SDK_INT >= 24) connectivity.registerDefaultNetworkCallback(networks)
+        registerReceiver(wake, IntentFilter().apply {
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            if (Build.VERSION.SDK_INT < 24) addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+        })
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
@@ -30,12 +77,21 @@ class PaSyncService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         PaRuntime.serviceStarted(this)
+        refreshRoute()
         return START_STICKY
+    }
+
+    fun refreshRoute() {
+        currentNetwork = connectivity.activeNetwork
+        PaRuntime.networkChanged(this, currentNetwork != null)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 24) connectivity.unregisterNetworkCallback(networks)
+        unregisterReceiver(wake)
+        main.removeCallbacks(checkRoute)
         PaRuntime.serviceStopped(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

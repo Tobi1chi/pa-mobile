@@ -6,6 +6,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'pa_skin.dart';
+
 abstract final class Pa {
   // Text
   static const ink = Color(0xFF15161E); // body, primary buttons, my bubble
@@ -119,6 +121,7 @@ enum Backdrop { primary, offline, missed, plain }
 @immutable
 class PaTokens extends ThemeExtension<PaTokens> {
   const PaTokens({
+    this.skin,
     required this.brightness,
     required this.accentIndex,
     required this.ink,
@@ -156,6 +159,7 @@ class PaTokens extends ThemeExtension<PaTokens> {
     required this.inputShadow,
   });
 
+  final PaSkin? skin;
   final Brightness brightness;
   final int accentIndex;
   final Color ink;
@@ -196,7 +200,10 @@ class PaTokens extends ThemeExtension<PaTokens> {
   Color get faint => muted;
   List<BoxShadow> get softShadow => cardShadow;
   List<BoxShadow> get pinShadow => inputShadow;
-  Color get onInk => isDark ? const Color(0xFF111218) : Colors.white;
+  Color get onInk {
+    final normal = isDark ? const Color(0xFF111218) : Colors.white;
+    return skin == null ? normal : legibleOn(ink, normal);
+  }
 
   bool get isDark => brightness == Brightness.dark;
 
@@ -334,6 +341,57 @@ class PaTokens extends ThemeExtension<PaTokens> {
     );
   }
 
+  /// Keep the built-in semantic colours for approvals, danger and offline status.
+  /// A pack with just a background or texture leaves the palette unchanged.
+  PaTokens withSkin(PaSkin pack) {
+    final palette = pack.colors;
+    final background = palette['bg'] ?? bg;
+    final panel = palette['card'] ?? card;
+    final tint = palette['accent'];
+    final wash = tint ?? palette['bg'];
+    Color foreground(String name, Color fallback) =>
+        palette[name] == null && palette['card'] == null ? fallback : legibleOn(panel, palette[name] ?? fallback);
+    final text = foreground('ink', ink);
+    return PaTokens(
+      skin: pack,
+      brightness: brightness,
+      accentIndex: accentIndex,
+      ink: text,
+      ink2: palette['ink'] == null ? ink2 : text,
+      text2: foreground('text2', text2),
+      muted: foreground('muted', muted),
+      placeholder: placeholder,
+      title2: tint ?? title2,
+      bg: background,
+      bgWash: wash == null ? bgWash : Color.lerp(background, wash, .14)!,
+      bgWash2: wash == null ? bgWash2 : Color.lerp(background, wash, .06)!,
+      glowA: wash?.withValues(alpha: isDark ? .18 : .16) ?? glowA,
+      glowB: wash?.withValues(alpha: .08) ?? glowB,
+      sheet: palette['sheet'] ?? sheet,
+      card: panel,
+      fill: palette['fill'] ?? fill,
+      divider: palette['divider'] ?? divider,
+      hairline: palette['divider'] ?? hairline,
+      accent: tint ?? accent,
+      accentSoft: tint == null ? accentSoft : Color.lerp(panel, tint, .12)!,
+      chipBorder: tint == null ? chipBorder : Color.lerp(panel, tint, .28)!,
+      brand: tint ?? brand,
+      myBubble: myBubble,
+      myBubbleFg: myBubbleFg,
+      offlineBubble: offlineBubble,
+      amber: amber,
+      amberBright: amberBright,
+      amberSoft: amberSoft,
+      amberBorder: amberBorder,
+      green: green,
+      greenSoft: greenSoft,
+      greenText: greenText,
+      danger: danger,
+      cardShadow: cardShadow,
+      inputShadow: inputShadow,
+    );
+  }
+
   // Tokens are swapped whole (theme / accent change), never field by field.
   @override
   PaTokens copyWith() => this;
@@ -358,10 +416,18 @@ abstract final class PaText {
 
 const paFontFallback = ['PingFang SC', 'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC'];
 
-ThemeData buildTheme({Brightness brightness = Brightness.light, int accentIndex = 0}) {
-  final tokens = brightness == Brightness.dark
+Color legibleOn(Color background, Color preferred) {
+  final a = background.computeLuminance() + .05;
+  final b = preferred.computeLuminance() + .05;
+  if ((a > b ? a / b : b / a) >= 4.5) return preferred;
+  return a >= .23 ? Colors.black : Colors.white;
+}
+
+ThemeData buildTheme({Brightness brightness = Brightness.light, int accentIndex = 0, PaSkin? skin}) {
+  final base = brightness == Brightness.dark
       ? PaTokens.dark(accentIndex: accentIndex)
       : PaTokens.light(accentIndex: accentIndex);
+  final tokens = skin == null ? base : base.withSkin(skin);
   final scheme = ColorScheme.fromSeed(
     seedColor: tokens.accent,
     brightness: brightness,
@@ -376,8 +442,8 @@ ThemeData buildTheme({Brightness brightness = Brightness.light, int accentIndex 
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: tokens.bg,
-    fontFamily: 'Inter',
-    fontFamilyFallback: paFontFallback,
+    fontFamily: skin?.fontFamily ?? 'Inter',
+    fontFamilyFallback: skin?.fontFamily == null ? paFontFallback : const ['Inter', ...paFontFallback],
     extensions: [tokens],
     textTheme: TextTheme(
       bodyMedium: PaText.body.copyWith(color: tokens.ink),

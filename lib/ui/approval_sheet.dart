@@ -174,9 +174,8 @@ class WaitingHero extends StatelessWidget {
 
 /// Offline: the waiting item drops to a dashed card (§3.2).
 class OfflineApprovalCard extends StatelessWidget {
-  const OfflineApprovalCard({super.key, required this.item, required this.fallback});
+  const OfflineApprovalCard({super.key, required this.item});
   final ThreadItem item;
-  final String fallback;
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +202,7 @@ class OfflineApprovalCard extends StatelessWidget {
                     Text(item.approval.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 14, color: t.text2)),
                     const SizedBox(height: 1),
-                    Text('可在$fallback里同意', style: PaText.label.copyWith(color: t.amber)),
+                    Text('重连后可处理', style: PaText.label.copyWith(color: t.amber)),
                   ],
                 ),
               ),
@@ -240,12 +239,25 @@ class _DashedRRect extends CustomPainter {
 // ---------------------------------------------------------------------------
 // 审批详情
 
-Future<void> showApprovalSheet(BuildContext context, String key) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => ApprovalSheet(itemKey: key),
-    );
+Future<void> showApprovalSheet(BuildContext context, String key) {
+  final t = PaTokens.of(context);
+  final trusted = t.skin == null ? null : buildTheme(brightness: t.brightness, accentIndex: t.accentIndex);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: trusted?.bottomSheetTheme.backgroundColor,
+    builder: (_) {
+      final detail = ApprovalSheet(itemKey: key);
+      if (trusted == null) return detail;
+      // A third-party texture or font must not obscure the approval or its choices.
+      return Theme(
+        data: trusted,
+        child: DefaultTextStyle(style: trusted.textTheme.bodyMedium!, child: detail),
+      );
+    },
+  );
+}
 
 class ApprovalSheet extends StatefulWidget {
   const ApprovalSheet({super.key, required this.itemKey});

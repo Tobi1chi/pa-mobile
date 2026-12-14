@@ -43,6 +43,7 @@ class CallMediaSnapshot {
     this.notice,
     this.tasks = const [],
     this.resumeToken,
+    this.startedAt,
   });
 
   final CallPhase phase;
@@ -55,6 +56,7 @@ class CallMediaSnapshot {
   final String? notice;
   final List<CallTaskItem> tasks;
   final String? resumeToken;
+  final DateTime? startedAt;
 
   CallMediaSnapshot copyWith({
     CallPhase? phase,
@@ -80,6 +82,7 @@ class CallMediaSnapshot {
         notice: clearNotice ? null : (notice ?? this.notice),
         tasks: tasks ?? this.tasks,
         resumeToken: resumeToken ?? this.resumeToken,
+        startedAt: startedAt,
       );
 }
 
@@ -110,9 +113,19 @@ class CallSessionController extends ChangeNotifier {
   CallSessionController(this._port, {required this.agentName, this.avatarPath})
       : _snapshot = _port.current {
     _snapSub = _port.snapshots.listen(_onSnapshot);
-    _levelSub = _port.audioLevels.listen((v) {
-      if (!_disposed) audioLevel.value = v.clamp(0.0, 1.0);
-    });
+    showLevels(true);
+    _onSnapshot(_snapshot);
+  }
+
+  void showLevels(bool visible) {
+    if (!visible) {
+      unawaited(_levelSub?.cancel());
+      _levelSub = null;
+    } else {
+      _levelSub ??= _port.audioLevels.listen((v) {
+        if (!_disposed) audioLevel.value = v.clamp(0.0, 1.0);
+      });
+    }
   }
 
   final CallMediaPort _port;
@@ -145,8 +158,9 @@ class CallSessionController extends ChangeNotifier {
   void _onSnapshot(CallMediaSnapshot next) {
     if (_disposed) return;
     _snapshot = next;
-    if (next.phase == CallPhase.live && _connectedAt == null) {
-      _connectedAt = DateTime.now();
+    if ((next.phase == CallPhase.live || next.phase == CallPhase.reconnecting && next.startedAt != null) && _connectedAt == null) {
+      _connectedAt = next.startedAt ?? DateTime.now();
+      elapsed.value = DateTime.now().difference(_connectedAt!);
       _clock?.cancel();
       _clock = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!_disposed && _connectedAt != null) {

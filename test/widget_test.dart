@@ -98,7 +98,7 @@ void main() {
     expect(find.text('发出这封邮件？'), findsOneWidget);
     // Offline: the pinned card can't be answered here.
     expect(find.text('同意'), findsNothing);
-    expect(find.text('可在飞书里同意'), findsOneWidget);
+    expect(find.text('重连后可处理'), findsOneWidget);
     // Split message: chips only once, under the last part.
     expect(find.text('买吧'), findsOneWidget);
     expect(find.text('票先别买'), findsOneWidget);
@@ -145,7 +145,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp('看板、事件和设置')));
     await settle(tester);
     expect(find.text('她做了什么'), findsOneWidget);
-    expect(find.text('要用 PA Remote 配对'), findsNWidgets(3));
+    expect(find.text('要用 PA Remote 配对'), findsNWidgets(2));
     await tester.tap(find.text('设置'));
     await settle(tester);
     await tester.tap(find.text('连接与配对'));

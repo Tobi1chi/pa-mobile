@@ -156,6 +156,43 @@ class ThreadStore {
     }
   }
 
+  String get path => _db.path;
+
+  /// Read a consistent snapshot on attachment and resume. During normal
+  /// operation only query the affected row plus the (small) pending queue.
+  Future<void> refreshNative(String scope, {String? id}) async {
+    final snapshot = await _db.transaction((tx) async {
+      final meta = await tx.query('meta', where: id == null
+          ? "k IN ('lastSeq','edge.scope') OR k LIKE 'call.handled.%'"
+          : "k IN ('lastSeq','edge.scope')");
+      if (!meta.any((row) => row['k'] == 'edge.scope' && row['v'] == scope)) return null;
+      final rows = id == null
+          ? await tx.query('items', orderBy: 'ord')
+          : await tx.query('items', where: 'id=?', whereArgs: [id]);
+      final pending = await tx.query('outbox', orderBy: 'created, rowid');
+      return (meta, rows, pending);
+    }, exclusive: false);
+    if (snapshot == null || _meta['edge.scope'] != scope) return;
+    final (meta, rows, pending) = snapshot;
+    if (id == null) {
+      _items.clear();
+      _nextOrd = 1;
+    }
+    for (final r in rows) {
+      final item = _rowToItem(r);
+      _items[item.id] = item;
+      if (item.ord >= _nextOrd) _nextOrd = item.ord + 1;
+    }
+    for (final r in meta) {
+      _meta[r['k'] as String] = r['v'] as String;
+    }
+    _lastSeq = int.tryParse(_meta['lastSeq'] ?? '') ?? 0;
+    _outbox
+      ..clear()
+      ..addAll(pending.map((r) => Frame.decode(r['json'] as String)).whereType<ClientFrame>());
+    _changed();
+  }
+
   Future<void> close() => _db.close();
 
   // ---- reads -------------------------------------------------------------
@@ -221,6 +258,25 @@ class ThreadStore {
     } else {
       _meta[k] = v;
       await _db.insert('meta', {'k': k, 'v': v}, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  Future<void> updateMeta(Map<String, String?> fields) async {
+    await _db.transaction((tx) async {
+      for (final e in fields.entries) {
+        if (e.value == null) {
+          await tx.delete('meta', where: 'k=?', whereArgs: [e.key]);
+        } else {
+          await tx.insert('meta', {'k': e.key, 'v': e.value}, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+    });
+    for (final e in fields.entries) {
+      if (e.value == null) {
+        _meta.remove(e.key);
+      } else {
+        _meta[e.key] = e.value!;
+      }
     }
   }
 
@@ -347,16 +403,19 @@ class ThreadStore {
   }
 
   /// Wipes everything (unpair).
-  Future<void> clear() async {
+  Future<void> clear({bool keepAppearance = false}) async {
     await _db.transaction((txn) async {
       await txn.delete('items');
       await txn.delete('outbox');
-      await txn.delete('meta');
+      await txn.delete('meta', where: keepAppearance
+          ? "k NOT GLOB 'pack.*' AND k NOT GLOB 'ui.sound.*' AND k NOT IN ('ui.theme','ui.display')"
+          : null);
     });
     _items.clear();
     _changed();
     _outbox.clear();
-    _meta.clear();
+    _meta.removeWhere((k, _) => !keepAppearance ||
+        !(k.startsWith('pack.') || k.startsWith('ui.sound.') || k == 'ui.theme' || k == 'ui.display'));
     _lastSeq = 0;
     _nextOrd = 1;
   }

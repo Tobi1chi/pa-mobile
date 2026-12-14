@@ -262,6 +262,118 @@
       "date": "2026-12-10",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-22",
+      "scope": [
+        "sense_runtime",
+        "service_dispatch"
+      ],
+      "text": "用户确认 PA 自主编写和管理手机端程序，可联网且可在 Runtime 专属空间创建文件和数据库。",
+      "constraint": "保留旧版手动采集，另提供按用户授权的本地 JS、自动化、实体与执行服务。采样和上报解耦。手机提供查看、撤销与暂停。",
+      "source": "DSH-OpenPA/docs/design/mobile-edge.md",
+      "date": "2026-12-13",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-23",
+      "scope": [
+        "user_intent",
+        "core_transform"
+      ],
+      "text": "Android 35 模拟器在有审批卡且输入多行时挤掉聊天区，窄屏发送行溢出；未确认飞书绑定时离线文案仍承诺该通道可处理审批。",
+      "constraint": "小屏和键盘场景保留消息和输入路径，待处理项可恢复。主机名称、离线通道与看板空状态依据实际可用数据呈现。",
+      "source": "docs/ux/mobile-contracts.md",
+      "date": "2026-12-13",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-24",
+      "scope": [
+        "sense_runtime"
+      ],
+      "text": "Android 35 模拟器验证了 QuickJS 异步程序、多文件、存储、越权拒绝与回滚。合成宿主使用实际 Kotlin 自动化字节码验证一次性唤醒、离线定时、数值持续条件和暂停取消。",
+      "constraint": "模拟器和合成验证分开记录。真机 OS 权限、后台调度、实际振动与 TTS、蜂窝链路仍需 OI-17 验收。",
+      "source": "docs/sense-runtime.md",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-25",
+      "scope": [
+        "user_intent",
+        "sense_runtime"
+      ],
+      "text": "Android 35 模拟器启动最终调试 APK，离线首页和审批卡正常，窄屏组件测试覆盖多行输入、发送及返回焦点。",
+      "constraint": "重配前保留本地草稿并等队列确认。换配对时手机清理本地缓存并重新授权；主机历史保留。",
+      "source": "docs/ux/mobile-contracts.md",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-26",
+      "scope": [
+        "native_api",
+        "user_intent",
+        "service_dispatch",
+        "kotlin_runtime",
+        "swift_runtime"
+      ],
+      "text": "已确定 Flutter 统一界面，Kotlin 与 Swift 分别承载平台运行时。先迁移 Android，再按同一接口实现 iOS。",
+      "constraint": "Flutter 发送用户意图并订阅快照与增量。原生端在系统允许的窗口独立处理连接、存储、通知、感知、设备和媒体。主机继续负责业务路由和审批。两端复用协议并按能力降级。",
+      "source": ".arch/native-runtime.md#统一接口",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-27",
+      "scope": [
+        "entry_input",
+        "native_api",
+        "kotlin_runtime",
+        "swift_runtime"
+      ],
+      "text": "现有 Android 使用 Dart Noise IK、flutter_webrtc 与共享 FlutterEngine 的前台服务。已验证的配对、消息恢复和媒体行为是迁移基线。",
+      "constraint": "原生迁移保留钉扎、加密和配对身份，消息落库后才 ACK。新旧实现分阶段交接，避免两个连接或队列同时写入。Flutter 媒体页面通过端口控制原生会话。",
+      "source": "docs/ux/mobile-contracts.md#触达与审批",
+      "date": "2026-12-14",
+      "supersedes": [
+        "GT-12",
+        "GT-13"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-28",
+      "scope": [
+        "kotlin_runtime",
+        "swift_runtime",
+        "sense_runtime"
+      ],
+      "text": "后台同步采用连接复用、事件驱动恢复和周期补传，消息与感知任务独立。",
+      "constraint": "网络恢复、系统唤醒或本地任务到期时合并建连。Android 用 WorkManager 兜底，iOS 按系统窗口同步。推送只提供唤醒提示，数据走配对通道。验收分别记录同步延迟与实时来电。",
+      "source": ".arch/native-runtime.md#后台连接与同步",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-29",
+      "scope": [
+        "user_intent",
+        "core_transform"
+      ],
+      "text": "已选定材质包 v2 方案 B，当前 v1 仅覆盖对话背景纹理。",
+      "constraint": "v2 只接收声明式配置和本地素材，兼容 v1。允许覆盖现有组件视觉、声音和动效，页面结构、交互、权限和审批语义由应用控制。先交付资源解析、主题与九宫格组件。",
+      "source": ".arch/resource-pack.md",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [],
@@ -332,10 +444,10 @@
       "kind": "decision",
       "owner": "user",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "材质包的清单、列表和预览规划见 .arch/resource-pack.md。手势与铃声裁剪转至 OI-20，材质包验收与跨平台格式调研转至 OI-21。",
       "created": "2026-12-10",
-      "resolved_at": ""
+      "resolved_at": "2026-12-14"
     },
     {
       "id": "OI-06",
@@ -496,6 +608,79 @@
       "resolution": "宿主用真实边缘写租约管理手机接管占用。隔离联调通过 sidecar 重启后同一设备立即重新接管、浏览器 WebRTC 关闭与冷 Noise 断线后重新接管、持有 16 秒后继续写入。",
       "created": "2026-12-10",
       "resolved_at": "2026-12-10"
+    },
+    {
+      "id": "OI-17",
+      "scope": [
+        "sense_runtime"
+      ],
+      "question": "真机按需授权并验证连续空闲状态、通知过滤、位移阈值、断网振动和 TTS、虚拟传感器订阅及跨网消息。",
+      "kind": "device_test",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-13",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-18",
+      "scope": [
+        "kotlin_runtime",
+        "native_api"
+      ],
+      "question": "在 FlutterEngine 未启动的 Android 设备上验证原生连接恢复、入站落库和 ACK、离线补传与去重。已有 OI-11 和 OI-17 分别覆盖通知和感知真机体验。",
+      "kind": "device_test",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-19",
+      "scope": [
+        "swift_runtime",
+        "native_api"
+      ],
+      "question": "在具备签名与推送能力的 iOS 设备上复验配对与游标恢复、后台时间耗尽后续传、通知拒绝时前台补收，以及 PushKit 与 CallKit 的真实来电流程。",
+      "kind": "device_test",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-20",
+      "scope": [
+        "user_intent"
+      ],
+      "question": "按住说话、多张等你卡和附件加号菜单的手势，以及铃声裁剪待设计。承接 OI-05 中的独立事项。",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-21",
+      "scope": [
+        "user_intent",
+        "core_transform"
+      ],
+      "question": "按 .arch/resource-pack.md 用像素猫示例包验证 v1 升级、预览取消、明暗主题、九宫格拉伸与失败回退。P3 前核对 Android 和 iOS 可共用的音频、动效、图标格式与资源上限。",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
     }
   ],
   "legacy": []

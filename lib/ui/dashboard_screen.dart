@@ -133,6 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           DashboardPage.activity => ('她做了什么', '这些没打扰你', _activity(now, v.$2)),
         };
         return PaSubPage(
+          page: 'dashboard',
           title: title,
           subtitle: subtitle,
           trailing: _loading
@@ -149,6 +150,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _boardSubtitle(DashSummary s) {
     final waiting = s.waiting + _controller.pendingApprovals.length;
+    if (_data == null) return _loading ? '正在同步…' : '本机 $waiting 件等你';
     return waiting == 0 ? '${s.following} 件在跟' : '${s.following} 件在跟，$waiting 件等你';
   }
 
@@ -157,6 +159,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Widget> _board(DashSummary s) {
     final cards = _rows(_data?['cards']);
     final approvals = _controller.pendingApprovals;
+    if (_data == null) {
+      return [for (final a in approvals) _ApprovalCard(a)];
+    }
     final browser = _data?['browser'] as _Json?;
     final open = cards.where((c) => c['closedAt'] == null).toList()
       ..sort((a, b) => (_waits(b) ? 1 : 0) - (_waits(a) ? 1 : 0));
@@ -394,6 +399,7 @@ class _FilterPills extends StatelessWidget {
             padding: const EdgeInsets.only(right: 8),
             child: Pressable(
               onTap: () => onSelect(key),
+              largeTarget: true,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 height: 34,
@@ -448,11 +454,12 @@ class _CardShell extends StatelessWidget {
     final t = PaTokens.of(context);
     final box = Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+      decoration: paSurface(
+        t, waiting ? null : 'card',
         color: t.card,
-        borderRadius: Pa.r22,
+        radius: Pa.r22,
         border: waiting ? Border.all(color: t.isDark ? const Color(0x55F2A43A) : _waitBorder) : null,
-        boxShadow: waiting && !t.isDark
+        shadow: waiting && !t.isDark
             ? const [
                 BoxShadow(color: Color(0x0A141428), blurRadius: 2, offset: Offset(0, 1)),
                 BoxShadow(color: Color(0x1FC27814), blurRadius: 28, offset: Offset(0, 12)),

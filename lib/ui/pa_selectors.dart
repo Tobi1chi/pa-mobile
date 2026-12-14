@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/pa_controller.dart';
 import 'app.dart';
+import 'resource_pack.dart';
 
 class PaSelector<T> extends StatefulWidget {
   const PaSelector({
@@ -67,7 +68,9 @@ class _PaSelectorState<T> extends State<PaSelector<T>> {
 
 @immutable
 class PaAppearance {
-  const PaAppearance({required this.accentIndex, required this.themeMode});
+  const PaAppearance({required this.accentIndex, required this.themeMode, this.pack, this.manualAccent = false});
+  final PackPreview? pack;
+  final bool manualAccent;
   final int accentIndex;
   final ThemeMode themeMode;
 
@@ -81,13 +84,15 @@ class PaAppearance {
       '1' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
-    return PaAppearance(accentIndex: accent, themeMode: mode);
+    return PaAppearance(accentIndex: accent, themeMode: mode,
+        pack: c.packs.selection, manualAccent: c.store.meta('ui.theme') != null);
   }
 
   @override
   bool operator ==(Object other) =>
-      other is PaAppearance && other.accentIndex == accentIndex && other.themeMode == themeMode;
+      other is PaAppearance && other.accentIndex == accentIndex && other.themeMode == themeMode &&
+      other.pack == pack && other.manualAccent == manualAccent;
 
   @override
-  int get hashCode => Object.hash(accentIndex, themeMode);
+  int get hashCode => Object.hash(accentIndex, themeMode, pack, manualAccent);
 }

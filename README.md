@@ -2,20 +2,43 @@
 
 DSH-OpenPA 的手机端入口（Flutter · iOS + Android）。
 
-和主 PA 在同一个主会话里对话，接收主动提醒、应答审批、把任意内容分享给 PA、扫一眼看板和事件，后续支持语音和视频通话。
+和主 PA 在同一个主会话里对话，接收主动提醒、应答审批、分享文件、查看看板和发起语音通话。Android 端同时承载本地感知与自动化。
 
-> 当前阶段：**Android 先行的 MVP**。配对、对话线、审批、分享、按档位的本地通知、离线态已经能跑；看板、事件、「她做了什么」和语音还没有协议，入口置灰。
+## 连接主机
+
+1. 在 [OpenPA 主机](https://github.com/Tobi1chi/DSH-OpenPA) 网页打开「设置 → 通道 → 手机配对」，点击「添加手机」。
+2. 用手机扫描一次性配对码。配对码包含连接凭据，避免截图分享。
+3. 在同一局域网确认对话可用。主机配置好[外网中继](https://github.com/Tobi1chi/pa-remote#跨网连接)后，关闭 Wi-Fi，发送一条消息验证跨网收发。首次启用中继或轮换凭据后，之前仅有局域网参数的手机需要重新扫码。
+
+**重新扫码前，先等离线消息发完并保存本地草稿。** 换配对会清理手机本地会话缓存和待发队列，旧节点权限不会自动转给新配对。主机历史仍然保留。
+
+PA Remote 用加密通道传输消息和设备命令。语音和浏览器画面另走 WebRTC。跨网聊天正常但通话收不到声音时，分别检查音频输出、麦克风许可和 WebRTC 连接。若网络阻止直连，主机需配置 TURN。
+
+## 原生后台同步
+
+通过 PA Remote 配对后，Android 使用 Kotlin 前台服务和 WorkManager，iOS 使用 Swift 和系统提供的后台执行窗口。升级后打开一次应用即可沿用原有配对、消息和待发队列。在「连接与配对」中可以查看已收到的序号及等待主机确认的条数。系统强行停止应用后需要重新打开。iOS 的远程推送和来电还需要配置 Apple 推送发送端与签名。
+
+详见[原生接口、验收与回退](docs/native-channel.md)。
+
+## 材质包
+
+进入「设置 → 外观 → 材质包」，可以离线试用内置的[像素猫 · 奶油汽水](assets/packs/pixel-cat.zip)，或导入自己的 ZIP。支持浅深色、组件九宫格、图标、字体、状态动画和提示音。详见[制作与导入指南](docs/resource-packs.md)。
+
+## 开始使用手机感知
+
+安卓手机配对后，在「感知与自动化」中先开启节点，只授权读取电量。让 PA 查询一次当前电量，再按需开放脚本、定时、上报和设备动作。通知正文、位置和联网是独立能力。允许程序同时读取敏感信息和联网后，程序可能把数据发送到外部服务。
+
+暂停节点可以在离线时操作。暂停、解除配对和删除历史数据有不同效果，已经上传到主机或写入会话的记录不会随手机暂停而删除。
 
 ## 和其它仓库的关系
 
 | 部分 | 仓库 | 作用 |
 | --- | --- | --- |
 | 手机 App | `pa-mobile`（本仓库） | Flutter 客户端 |
-| 主机端通道 | `pa-imgateway-app`（计划，放在 `pa-imgateway/` 下） | 通道 ID `app` 的 `ChannelAdapter`，复用网关的配对、路由、审批、重试和 `im_send` |
-| 看板与事件数据 | [pa-ui](https://github.com/Tobi1chi/pa-ui) | 第一版用 WebView 打开 pa-ui 手机页面 |
-| 语音 | [pa-voice](https://github.com/Tobi1chi/pa-voice) | App 作为 `transport-ws` 的客户端接入 |
-
-网络：手机与常驻主机在同一 Tailscale tailnet，主机用 `tailscale serve` 把 DSH 网页端口（默认 8765）以 HTTPS 开放到 tailnet，不暴露公网。
+| 手机通道 | [pa-imgateway/app](https://github.com/Tobi1chi/pa-imgateway/tree/main/app) | 路由、审批、重试和通话邀请 |
+| 设备接入 | [pa-remote](https://github.com/Tobi1chi/pa-remote) | 配对、直连和加密中继 |
+| 感知与唤醒 | [OpenPA](https://github.com/Tobi1chi/DSH-OpenPA/tree/main/modules) | 状态摘要、历史与订阅 |
+| 语音 | [pa-voice](https://github.com/Tobi1chi/pa-voice) | 语音识别、合成与会话 |
 
 ## 文档
 
@@ -26,6 +49,8 @@ DSH-OpenPA 的手机端入口（Flutter · iOS + Android）。
 | [设计稿](docs/design/README.md) | 关键页面的高保真稿 |
 | [协议 v1](docs/protocol.md) | App ↔ 主机的帧和 HTTP 接口 |
 | [协议落地说明](docs/protocol-notes-app.md) | App 端对协议空白处的取舍 |
+| [脚本与自动化](docs/sense-runtime.md) | JavaScript、存储、设备接口和 watch |
+| [节点同步协议](docs/edge-sync.md) | 命令与回执、离线补传、权限与配对边界 |
 
 ## 工程结构
 
@@ -91,21 +116,11 @@ Android 模拟器里本机是 `10.0.2.2`：
 
 选项：`--port`、`--bind`（默认 127.0.0.1）、`--public`（写进配对链接的地址，默认 `http://10.0.2.2:<port>`）、`--name`、`--code`、`--split-at`、`--no-scenario`。模拟主机的配对状态只在内存里，重启后要重新配对。
 
-## v1 的限制
+## 平台限制
 
-- **只有 App 进程活着时才有通知。** 没有 FCM，也还没有前台服务；App 被系统回收后连接就断了，她找你会改走飞书等备选通道。常驻连接（前台服务 + 电池优化豁免）是下一步。
-- 通知按钮会拉起 App 再发出（Android 要先解锁），不在后台 isolate 里处理。
-- 看板、事件、「她做了什么」、语音和视频通话没有协议，菜单里置灰；4 档来电页的「接听」只是回到对话线。
-- 带附件的消息要在线才能发；纯文字可以离线排队。收到的文件只显示，不能在手机上打开。
-- App 端「解除配对」只删本机令牌和记录，主机上要另外 `pa-app-pair revoke`（协议 v1 没有对应接口）。
-- 勿扰时段、急事名单、想你来电、早报、备选通道这些设置在主机上，v1 不在手机上显示。
-- 只做了 Android；iOS 工程能生成，但没有在 iOS 上验证过（免费签名本来也没有推送和来电）。
-
-## 平台限制（已确认）
-
-- iOS 使用免费签名：没有 APNs 推送、锁屏审批按钮和来电式呼入，每 7 天重签。App 不在线时由网关改走飞书 / Telegram 送达。
-- Android 不依赖 FCM：前台服务经 Tailscale 与主机保持 WebSocket 长连接，通知与审批按钮可直接在通知栏操作。
-- 语音通话依赖 pa-voice 接通真实厂商；视频通话放在最后一期。
+- 模拟主机使用 v1 通道。验证 PA Remote 的看板、跨网媒体和设备命令，需要使用配套主机。
+- Android 后台连接使用前台服务。系统省电、强制停止应用和权限变化会影响定时与事件送达。离线时能否通过其他通道收到提醒，取决于主机的通道绑定和送达情况。
+- 手机边缘运行时仅面向 Android。iOS 的系统通知、后台运行及来电能力需单独验证。
 
 ## 许可
 

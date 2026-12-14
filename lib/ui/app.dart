@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../media/browser_media.dart';
 import '../media/call_media.dart';
+import '../media/native_call_port.dart';
 import '../media/pa_remote_browser_port.dart';
 import '../media/pa_remote_call_port.dart';
+import '../state/credentials.dart';
 import '../state/pa_controller.dart';
 import 'approval_sheet.dart';
 import 'browser_takeover_screen.dart';
@@ -74,6 +76,7 @@ class _PaAppState extends State<PaApp> {
   String? _openCallKey;
   CallSessionController? _activeCall;
   bool _callMinimized = false;
+  NativeCalls? _calls;
 
   @override
   void initState() {
@@ -82,26 +85,43 @@ class _PaAppState extends State<PaApp> {
     widget.controller.addListener(_onChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _onChange();
       widget.controller.flushPending();
       _openPendingShare();
     });
   }
 
   AppPhase? _phase;
+  Pairing? _pairing;
 
-  /// Back on the pairing screen (4401 or unpaired): drop open routes & calls.
+  /// A new pairing may replace another without visiting the pairing screen.
   void _onChange() {
     final p = widget.controller.phase;
-    if (p != _phase && p == AppPhase.unpaired) {
+    final pairing = widget.controller.pairing;
+    if (p == _phase && identical(_pairing, pairing)) return;
+    final leavingPairing = _phase == AppPhase.paired;
+    _phase = p;
+    _pairing = pairing;
+    if (leavingPairing || p == AppPhase.unpaired) {
       _nav.currentState?.popUntil((r) => r.isFirst);
+      unawaited(_activeCall?.hangup());
       _teardownCall();
+      _calls?.detach();
+      _calls = null;
     }
-    if (p != _phase && p == AppPhase.paired) {
+    if (p == AppPhase.paired && pairing != null) {
+      if (widget.controller.nativeActive && widget.callPortFactory == null) {
+        final calls = _calls = NativeCalls();
+        calls.events.listen((view) {
+          if (!mounted || _activeCall != null || _calls != calls || view['phase'] == 'ended') return;
+          _showCall(NativeCallPort(calls, widget.controller.callTicket, restored: view));
+        });
+        unawaited(calls.attach());
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openPendingShare();
       });
     }
-    _phase = p;
   }
 
   void _openPendingShare() {
@@ -136,6 +156,7 @@ class _PaAppState extends State<PaApp> {
 
   CallMediaPort? _createCallPort() {
     if (widget.callPortFactory != null) return widget.callPortFactory!();
+    if (_calls case final calls?) return NativeCallPort(calls, widget.controller.callTicket);
     final p = widget.controller.pairing;
     if (p?.remote != null) {
       return PaRemoteCallMediaPort(
@@ -162,7 +183,7 @@ class _PaAppState extends State<PaApp> {
 
   void _startNativeCall({String? callKey, bool withVideo = false}) {
     if (_activeCall != null) {
-      setState(() => _callMinimized = false);
+      _minimize(false);
       return;
     }
     final port = _createCallPort();
@@ -170,6 +191,15 @@ class _PaAppState extends State<PaApp> {
       _showMessage('通话需要通过 PA Remote 配对');
       return;
     }
+    unawaited(_showCall(port).start(callKey: callKey, withVideo: withVideo));
+  }
+
+  void _minimize(bool value) {
+    _activeCall?.showLevels(!value);
+    setState(() => _callMinimized = value);
+  }
+
+  CallSessionController _showCall(CallMediaPort port) {
     final session = CallSessionController(
       port,
       agentName: widget.controller.agentName,
@@ -180,7 +210,7 @@ class _PaAppState extends State<PaApp> {
       _activeCall = session;
       _callMinimized = false;
     });
-    unawaited(session.start(callKey: callKey, withVideo: withVideo));
+    return session;
   }
 
   void _openBrowserTakeover({String? taskId}) {
@@ -208,6 +238,7 @@ class _PaAppState extends State<PaApp> {
     _sub?.cancel();
     _activeCall?.removeListener(_onActiveCallChanged);
     _activeCall?.dispose();
+    _calls?.detach();
     super.dispose();
   }
 
@@ -215,7 +246,8 @@ class _PaAppState extends State<PaApp> {
     final c = widget.controller;
     if (e is ActivityDetached) {
       _nav.currentState?.popUntil((route) => route.isFirst);
-      _teardownCall();
+      // The native service retains the peer. Close only the local preview.
+      if (_activeCall?.snapshot.videoEnabled == true) unawaited(_activeCall?.toggleVideo());
       return;
     }
     final ctx = _nav.currentContext;
@@ -267,8 +299,8 @@ class _PaAppState extends State<PaApp> {
         builder: (context, appearance, _) => MaterialApp(
           title: 'PA',
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(brightness: Brightness.light, accentIndex: appearance.accentIndex),
-          darkTheme: buildTheme(brightness: Brightness.dark, accentIndex: appearance.accentIndex),
+          theme: buildTheme(brightness: Brightness.light, accentIndex: appearance.accentIndex, skin: appearance.pack?.light),
+          darkTheme: buildTheme(brightness: Brightness.dark, accentIndex: appearance.accentIndex, skin: appearance.pack?.dark),
           themeMode: appearance.themeMode,
           navigatorKey: _nav,
           scaffoldMessengerKey: _messenger,
@@ -284,7 +316,7 @@ class _PaAppState extends State<PaApp> {
                     child: NativeCallScreen(
                       key: ValueKey(call),
                       session: call,
-                      onMinimize: () => setState(() => _callMinimized = true),
+                      onMinimize: () => _minimize(true),
                       onEnded: _teardownCall,
                     ),
                   ),
@@ -296,7 +328,7 @@ class _PaAppState extends State<PaApp> {
                       child: Center(
                         child: ActiveCallPill(
                           session: call,
-                          onRestore: () => setState(() => _callMinimized = false),
+                          onRestore: () => _minimize(false),
                           onHangup: () => unawaited(call.hangup()),
                         ),
                       ),

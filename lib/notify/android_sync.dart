@@ -10,6 +10,7 @@ class AndroidSync {
   void init({
     required void Function() activityReady,
     required void Function() activityDetached,
+    required void Function(bool available) networkChanged,
   }) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -17,12 +18,14 @@ class AndroidSync {
           activityReady();
         case 'activityDetached':
           activityDetached();
+        case 'networkChanged':
+          networkChanged(call.arguments as bool);
       }
     });
   }
 
-  Future<void> connection(String? host, ConnPhase phase) => _channel
-      .invokeMethod<void>('connection', {'host': host, 'phase': phase.name});
+  Future<void> connection(String? host, ConnPhase phase, {bool offline = false}) => _channel
+      .invokeMethod<void>('connection', {'host': host, 'phase': phase.name, 'offline': offline});
 
   Future<String?> notificationGuard() =>
       _channel.invokeMethod<String>('notificationGuard');

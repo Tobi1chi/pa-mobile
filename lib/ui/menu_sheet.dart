@@ -13,7 +13,9 @@ import 'settings_screen.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
-Future<void> showMenuSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showMenuSheet(BuildContext context) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -21,6 +23,7 @@ Future<void> showMenuSheet(BuildContext context) => showModalBottomSheet<void>(
       barrierColor: const Color(0xB38E8C9E),
       builder: (_) => const MenuSheet(),
     );
+}
 
 String connectionSummary(PaController c) {
   final s = c.connState;
@@ -39,8 +42,7 @@ String connectionSummary(PaController c) {
   return '正在连接…';
 }
 
-/// What the phone calls the paired host in copy ("在线 · 家里的 Mac").
-String hostLabel(PaController c) => c.store.meta('ui.hostLabel') ?? '家里的 Mac';
+String hostLabel(PaController c) => c.store.meta('ui.hostLabel') ?? '主机';
 
 Future<void> pushPage(BuildContext context, Widget page) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -93,7 +95,7 @@ class _MenuSheetState extends State<MenuSheet> {
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
         child: SafeArea(
           top: false,
-          child: Column(
+          child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -123,8 +125,8 @@ class _MenuSheetState extends State<MenuSheet> {
                     icon: PaIcons.board,
                     disc: Disc.indigo,
                     title: '看板',
-                    sub: remote ? '${s.following} 件在跟' : '要用 PA Remote 配对',
-                    onTap: remote ? () => _open(const DashboardScreen(DashboardPage.board)) : null,
+                    sub: _c.cachedMobileDashboard != null ? '${s.following} 件在跟' : '本机 ${_c.pendingApprovals.length} 件等你',
+                    onTap: () => _open(const DashboardScreen(DashboardPage.board)),
                   ),
                 ),
               ]),
@@ -171,7 +173,7 @@ class _MenuSheetState extends State<MenuSheet> {
                 ),
               ),
             ],
-          ),
+          )),
         ),
       ),
     );
@@ -183,12 +185,17 @@ class _ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PaSelector<(String, String?, bool, String, int?)>(
-      selector: (c) => (c.agentName, c.avatarPath, c.isOnline, hostLabel(c), c.daysTogether),
+    return PaSelector<(String, String?, bool, String, int?, String?)>(
+      selector: (c) => (c.agentName, c.avatarPath, c.isOnline, hostLabel(c), c.daysTogether, c.remoteTunnel?.transportPath),
       builder: (context, v, _) {
-        final (name, avatar, online, host, days) = v;
+        final (name, avatar, online, host, days, path) = v;
+        final status = !online ? '不在线' : switch (path) {
+          'lan' => '在线 · 局域网直连',
+          'relay' => '在线 · 中继连接',
+          _ => '在线',
+        };
         return Container(
-          height: 120,
+          constraints: const BoxConstraints(minHeight: 120),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
@@ -232,7 +239,7 @@ class _ProfileCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.fromLTRB(18, 18, 106, 18),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,8 +259,9 @@ class _ProfileCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text('${online ? '在线' : '不在线'} · $host',
-                        style: const TextStyle(fontSize: 13, height: 18 / 13, color: Color(0xD9FFFFFF))),
+                    Flexible(child: Text('$status · $host',
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, height: 18 / 13, color: Color(0xD9FFFFFF)))),
                   ]),
                   if (days != null) ...[
                     const SizedBox(height: 8),

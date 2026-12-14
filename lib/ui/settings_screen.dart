@@ -6,11 +6,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/connection.dart';
 import '../state/pa_controller.dart';
 import 'app.dart';
+import 'edge_screen.dart';
 import 'format.dart';
 import 'memory_screen.dart';
 import 'menu_sheet.dart';
@@ -98,6 +100,13 @@ class SettingsHomeScreen extends StatelessWidget {
                 ),
             ]),
             RowGroup(children: [
+              if (android && remote)
+                PaRow(
+                  title: '感知与自动化',
+                  disc: (PaIcons.phoneDevice, Disc.indigo),
+                  subtitle: '手机权限、程序和执行记录',
+                  onTap: () => pushPage(context, EdgeScreen(c.edge!)),
+                ),
               if (remote)
                 PaRow(
                   title: '隐私与记忆',
@@ -125,6 +134,9 @@ class NotifySettingsScreen extends StatefulWidget {
 
 class _NotifySettingsScreenState extends State<NotifySettingsScreen> with WidgetsBindingObserver {
   bool? _enabled;
+  bool? _fullScreen;
+  bool _loaded = false;
+  static const _settings = MethodChannel('dev.paopen.pa_mobile/settings');
 
   @override
   void initState() {
@@ -145,8 +157,17 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
   }
 
   Future<void> _refresh() async {
-    final ok = await PaScope.read(context).notifier.enabled();
-    if (mounted) setState(() => _enabled = ok);
+    final controller = PaScope.read(context);
+    final ok = await controller.notifier.enabled();
+    final fullScreen = controller.androidSync == null
+        ? null
+        : await _settings.invokeMethod<bool>('fullScreenAllowed');
+    if (!mounted) return;
+    setState(() {
+      _enabled = ok;
+      _fullScreen = fullScreen;
+      _loaded = true;
+    });
   }
 
   @override
@@ -161,8 +182,37 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
     final freq = callFrequency(c);
     return PaSubPage(
       title: '通知与来电',
-      subtitle: '她会跟着你学',
+      subtitle: '这台手机',
       children: [
+        RowGroup(children: [
+          PaRow(
+            title: '通知权限',
+            subtitle: switch (_enabled) {
+              true => '已允许，可在系统设置中检查各类通知。',
+              false => '未允许。若申请后仍未开启，请点此检查系统设置。',
+              null => '正在读取系统设置',
+            },
+            onTap: c.androidSync == null ? null : () => _settings.invokeMethod<void>('notificationSettings'),
+            trailing: _enabled != false
+                ? null
+                : PaButton('允许', kind: BtnKind.primary, height: 32, largeTarget: true, fontSize: 13, onTap: () async {
+                    await c.requestNotificationPermission();
+                    if (mounted) await _refresh();
+                  }),
+          ),
+          if (c.androidSync != null) const _BatteryOptimization(),
+          if (c.androidSync != null)
+            PaRow(
+              title: '全屏来电',
+              subtitle: switch (_fullScreen) {
+                true => _enabled == false ? '已允许全屏显示，还需开启通知权限。' : '已允许在锁屏时显示来电。',
+                false => '未允许，点此在系统设置中开启。',
+                null => _loaded ? '系统未提供全屏权限状态，可查看通知设置。' : '正在读取系统设置',
+              },
+              onTap: () => _settings.invokeMethod<void>('fullScreenSettings'),
+            ),
+        ]),
+        const SectionLabel('提醒偏好'),
         RowGroup(children: [
           PaRow(
             title: '勿扰',
@@ -243,32 +293,13 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
           ),
           PaRow(
             title: '备选通道',
-            value: c.store.meta('agent.fallbackChannel') ?? '飞书',
+            value: c.store.meta('agent.fallbackChannel') ?? '未确认',
             minHeight: 50,
             chevron: false,
             onTap: () => _hostOwned(context),
           ),
         ]),
-        const SectionLabel('这台手机'),
-        RowGroup(children: [
-          PaRow(
-            title: '通知权限',
-            subtitle: '没有它她叫不到你',
-            trailing: _enabled == true
-                ? const ReceiptPill('已允许', positive: true)
-                : PaButton('允许', kind: BtnKind.primary, height: 32, fontSize: 13, onTap: () async {
-                    await c.requestNotificationPermission();
-                    await _refresh();
-                  }),
-          ),
-          if (c.androidSync != null)
-            PaRow(
-              title: '全屏来电',
-              subtitle: '急事能直接亮屏打给你',
-              trailing: PaButton('去设置', height: 32, fontSize: 13, onTap: c.requestFullScreenPermission),
-            ),
-          if (c.androidSync != null) const _BatteryOptimization(),
-        ]),
+        const SectionLabel('消息类型'),
         RowGroup(children: [
           PaRow(
             title: '通知',
@@ -342,7 +373,7 @@ class _BatteryOptimizationState extends State<_BatteryOptimization> with Widgets
 
   Future<void> _refresh() async {
     final exempt = await _sync.batteryExempt();
-    if (mounted) setState(() => _exempt = exempt);
+    if (mounted && _exempt != exempt) setState(() => _exempt = exempt);
   }
 
   @override
@@ -361,13 +392,11 @@ class _BatteryOptimizationState extends State<_BatteryOptimization> with Widgets
     return PaRow(
       title: '电池优化',
       subtitle: switch (_exempt) {
-        true => '已豁免，后台也能收到',
-        false => '在系统列表里选 PA，允许后台运行',
+        true => '已豁免系统电池优化。若仍断联，请检查手机的后台运行和自启动限制。',
+        false => '系统可能延迟锁屏消息。若常断联，可在列表中为 PA 关闭电池优化，可能增加耗电。',
         null => '正在读取系统设置',
       },
-      trailing: _exempt == true
-          ? const ReceiptPill('已允许', positive: true)
-          : PaButton('去设置', height: 32, fontSize: 13, onTap: _sync.openBatterySettings),
+      onTap: _sync.openBatterySettings,
     );
   }
 }
@@ -424,6 +453,10 @@ class _DeviceScreenState extends State<DeviceScreen> {
               onTap: () => setState(() => _reveal = !_reveal),
             ),
           PaRow(title: '通道', value: p?.remote != null ? 'PA Remote' : '局域网 / Tailscale'),
+          if (c.nativeActive) ...[
+            PaRow(title: '本机已收到', value: c.store.lastSeq == 0 ? '暂无消息' : '序号 ${c.store.lastSeq}'),
+            PaRow(title: '等待主机确认', value: '${c.store.outbox.length} 条'),
+          ],
           if (!c.isOnline)
             PaRow(
               title: '重新连接',
@@ -450,12 +483,14 @@ class _DeviceScreenState extends State<DeviceScreen> {
   Future<void> _unpair(BuildContext context) async {
     final c = PaScope.read(context);
     final t = PaTokens.of(context);
+    final unsent = c.store.outbox.length;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('解除配对？', style: PaText.name.copyWith(color: t.ink)),
         content: Text(
-          '这台手机会断开连接，并清除本机的配对信息和对话记录。\n如需撤销这台手机在主机上的授权，请在主机的设备管理中移除它。',
+          '${unsent > 0 ? '还有 $unsent 条消息或操作未确认送达，建议等同步完成。\n\n' : ''}'
+          '解除后会清除本机配对、对话和待发送队列，并停用本次配对的程序和自动化。重新扫码不会恢复这些内容。\n\n如需撤销主机授权，请在主机设备管理中移除此手机。',
           style: PaText.caption.copyWith(color: t.muted, height: 1.5),
         ),
         actions: [

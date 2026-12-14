@@ -76,6 +76,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/cat.png
+    - assets/packs/pixel-cat.zip
   fonts:
     - family: Inter
       fonts:

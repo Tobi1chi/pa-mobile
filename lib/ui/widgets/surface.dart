@@ -15,13 +15,16 @@ import 'pa_icons.dart';
 
 /// Page background: vertical wash + two soft glows (§2 背景).
 class PaBackdrop extends StatelessWidget {
-  const PaBackdrop({super.key, this.variant = Backdrop.primary, required this.child});
+  const PaBackdrop({super.key, this.page = 'default', this.variant = Backdrop.primary, required this.child});
+  final String page;
   final Backdrop variant;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
+    final backgrounds = t.skin?.backgrounds;
+    final layer = backgrounds?[page] ?? backgrounds?['default'];
     final (gradient, glowA, glowB) = switch (variant) {
       Backdrop.primary => (t.pageGradient, t.glowA, t.glowB),
       Backdrop.offline => (t.offlineGradient, t.isDark ? const Color(0x14FFFFFF) : const Color(0x66B4B4C8), null),
@@ -41,9 +44,113 @@ class PaBackdrop extends StatelessWidget {
             RepaintBoundary(
               child: CustomPaint(painter: _BackdropPainter(gradient, glowA, glowB)),
             ),
+          if (layer != null && !(layer.hideOffline && variant == Backdrop.offline))
+            RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  image: DecorationImage(
+                    image: FileImage(layer.image),
+                    opacity: layer.opacity,
+                    fit: BoxFit.cover,
+                    onError: _keepBase,
+                  ),
+                ),
+              ),
+            ),
           child,
         ],
       ),
+    );
+  }
+}
+
+// A removed asset may still be referenced during the theme transition.
+void _keepBase(Object error, StackTrace? stack) {}
+
+/// Keep the existing geometry, padding and gestures. Only the painted surface changes.
+Decoration paSurface(
+  PaTokens t,
+  String? role, {
+  required Color color,
+  required BorderRadius radius,
+  List<BoxShadow>? shadow,
+  BoxBorder? border,
+}) {
+  final base = BoxDecoration(color: color, borderRadius: radius, boxShadow: shadow, border: border);
+  final surface = t.skin?.components[role];
+  if (surface == null) return base;
+  final file = surface.texture;
+  final slice = surface.centerSlice;
+  final styled = base.copyWith(
+    color: role == 'avatar' ? null : surface.color,
+    // The image defines the corner shape unless an explicit radius is set.
+    borderRadius: surface.radius != null ? BorderRadius.circular(surface.radius!)
+        : slice != null ? BorderRadius.zero : radius,
+    image: file == null ? null : DecorationImage(
+      image: FileImage(file),
+      fit: slice == null ? BoxFit.cover : BoxFit.fill,
+      centerSlice: slice,
+      filterQuality: FilterQuality.none,
+      onError: _keepBase,
+    ),
+  );
+  if (slice == null || file == null) return styled;
+  final source = surface.sourceSize;
+  if (source == null || slice.width <= 0 || slice.height <= 0) return base;
+  return _NinePatch(styled, base, Size(source.width - slice.width, source.height - slice.height));
+}
+
+/// Intrinsic-width bubbles don't know the final bounds until paint. If there is
+/// no room for all four fixed corners, skip the image rather than squeezing it.
+class _NinePatch extends Decoration {
+  const _NinePatch(this.style, this.base, this.fixed);
+  final BoxDecoration style;
+  final BoxDecoration base;
+  final Size fixed;
+
+  @override
+  EdgeInsetsGeometry get padding => base.padding;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _PatchPainter(this, onChanged);
+}
+
+class _PatchPainter extends BoxPainter {
+  _PatchPainter(this.patch, VoidCallback? callback) : super(callback);
+  final _NinePatch patch;
+  BoxPainter? _base;
+  BoxPainter? _style;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final size = configuration.size!;
+    final fits = size.width > patch.fixed.width && size.height > patch.fixed.height;
+    final painter = fits
+        ? (_style ??= patch.style.createBoxPainter(onChanged))
+        : (_base ??= patch.base.createBoxPainter(onChanged));
+    painter.paint(canvas, offset, configuration);
+  }
+
+  @override
+  void dispose() {
+    _base?.dispose();
+    _style?.dispose();
+    super.dispose();
+  }
+}
+
+class PaComposerSurface extends StatelessWidget {
+  const PaComposerSurface({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(12, 14, 10, 10)});
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaTokens.of(context);
+    return Container(
+      padding: padding,
+      decoration: paSurface(t, 'input', color: t.card, radius: Pa.r28, shadow: t.inputShadow),
+      child: child,
     );
   }
 }
@@ -146,6 +253,7 @@ class PaSubPage extends StatelessWidget {
     this.bottom,
     this.onBack,
     this.variant = Backdrop.primary,
+    this.page = 'settings',
     this.gap = 14,
   });
 
@@ -158,6 +266,7 @@ class PaSubPage extends StatelessWidget {
   final Widget? bottom;
   final VoidCallback? onBack;
   final Backdrop variant;
+  final String page;
   final double gap;
 
   @override
@@ -165,6 +274,7 @@ class PaSubPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: PaBackdrop(
+        page: page,
         variant: variant,
         child: SafeArea(
           bottom: bottom == null,
@@ -212,12 +322,14 @@ class PaSubPage extends StatelessWidget {
 /// Scales its child to .97 while pressed. Replaces ink ripples (no saveLayer,
 /// no shader warm-up) and keeps a ≥44px hit area via [minSize].
 class Pressable extends StatefulWidget {
-  const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.semanticLabel, this.scale = .97});
+  const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.semanticLabel, this.scale = .97, this.largeTarget = false});
   final Widget child;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final String? semanticLabel;
   final double scale;
+  /// Give small controls room for a finger without stretching their artwork.
+  final bool largeTarget;
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -248,7 +360,12 @@ class _PressableState extends State<Pressable> {
           scale: _down ? widget.scale : 1,
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          child: widget.child,
+          child: widget.largeTarget
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+                  child: Center(widthFactor: 1, heightFactor: 1, child: widget.child),
+                )
+              : widget.child,
         ),
       ),
     );
@@ -298,6 +415,7 @@ class PaButton extends StatelessWidget {
     this.shadow = false,
     this.busy = false,
     this.padding,
+    this.largeTarget = false,
   });
 
   final String label;
@@ -313,6 +431,7 @@ class PaButton extends StatelessWidget {
   final bool shadow;
   final bool busy;
   final double? padding;
+  final bool largeTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -331,7 +450,9 @@ class PaButton extends StatelessWidget {
       BtnKind.heroSecondary => (const Color(0x29FFFFFF), Colors.white, null, FontWeight.w500),
       BtnKind.text => (Colors.transparent, t.accent, null, FontWeight.w500),
     };
-    final color = fg ?? fgc;
+    final primary = kind == BtnKind.primary && bg == null && fg == null;
+    final tint = primary ? t.skin?.components['button.primary']?.color : null;
+    final color = tint == null ? (fg ?? fgc) : legibleOn(tint, fgc);
     final enabled = onTap != null && !busy;
     final pad = padding ?? (kind == BtnKind.text ? 4 : (height >= 48 ? 22 : 14));
     final content = Row(
@@ -358,6 +479,7 @@ class PaButton extends StatelessWidget {
     );
     return Pressable(
       onTap: enabled ? onTap : null,
+      largeTarget: largeTarget,
       child: Opacity(
         opacity: onTap == null ? .45 : 1,
         child: ConstrainedBox(
@@ -365,11 +487,12 @@ class PaButton extends StatelessWidget {
           child: Container(
             height: height,
             padding: EdgeInsets.symmetric(horizontal: pad),
-            decoration: BoxDecoration(
+            decoration: paSurface(
+              t, primary ? 'button.primary' : null,
               color: bg ?? bgc,
-              borderRadius: BorderRadius.circular(height / 2),
+              radius: BorderRadius.circular(height / 2),
               border: border,
-              boxShadow: shadow ? Pa.buttonShadow : null,
+              shadow: shadow ? Pa.buttonShadow : null,
             ),
             child: content,
           ),
@@ -392,6 +515,7 @@ class RoundButton extends StatelessWidget {
     this.fg,
     this.shadow,
     this.border,
+    this.largeTarget = false,
   });
 
   final PaIconData icon;
@@ -403,6 +527,7 @@ class RoundButton extends StatelessWidget {
   final Color? fg;
   final List<BoxShadow>? shadow;
   final BoxBorder? border;
+  final bool largeTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -410,6 +535,7 @@ class RoundButton extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       semanticLabel: label,
+      largeTarget: largeTarget,
       child: Container(
         width: size,
         height: size,
@@ -443,10 +569,11 @@ class PaCard extends StatelessWidget {
     final t = PaTokens.of(context);
     return Container(
       padding: padding,
-      decoration: BoxDecoration(
+      decoration: paSurface(
+        t, color == null && border == null ? 'card' : null,
         color: color ?? t.card,
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: shadow ?? t.cardShadow,
+        radius: BorderRadius.circular(radius),
+        shadow: shadow ?? t.cardShadow,
         border: border,
       ),
       child: child,

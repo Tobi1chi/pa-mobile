@@ -2,12 +2,25 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>通过局域网连接已配对的 PA 主机。</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>dev.paopen.paMobile.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+		<string>voip</string>
+		<string>audio</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>扫电脑上的配对二维码</string>
+	<string>扫描配对二维码和视频预览。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>选图片发给她</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>录制发给 PA 的语音消息</string>
+	<string>录制语音消息和与 PA 通话。</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -1,5 +1,5 @@
 {
-  "step": 21,
+  "step": 36,
   "topology": "pipeline",
   "nodes": [
     {
@@ -46,7 +46,9 @@
       "refs": [
         "docs/ux/mobile-contracts.md#对话分享与语音消息",
         "docs/ux/mobile-contracts.md#触达与审批",
-        "docs/ux/mobile-contracts.md#看板事件与活动"
+        "docs/ux/mobile-contracts.md#看板事件与活动",
+        ".arch/resource-pack.md#实现分工",
+        ".arch/resource-pack.md#包格式草案"
       ],
       "impl": "building",
       "verify": {
@@ -89,7 +91,9 @@
         "docs/ux/mobile-contracts.md#来电及实时通话",
         "docs/ux/mobile-contracts.md#浏览器观看与接管",
         "docs/ux/mobile-contracts.md#设置外观与声音",
-        "docs/ux/mobile-contracts.md#OpenRayneo 扩展"
+        "docs/ux/mobile-contracts.md#OpenRayneo 扩展",
+        ".arch/resource-pack.md#能力边界",
+        ".arch/resource-pack.md#开发顺序与验收"
       ],
       "impl": "building",
       "verify": {
@@ -125,6 +129,89 @@
         "level": "api",
         "date": "2026-12-10"
       }
+    },
+    {
+      "id": "sense_runtime",
+      "label": "手机感知与自动化",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "Android 原生模块提供 JS 编程、独立存储、网络、实体、事件、服务和自动化，按授权本地执行并选择性上报。",
+      "file_path": [
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/Automation.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/JavaScript.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/ProgramIO.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/Rules.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/RuntimeStore.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/SenseHost.kt",
+        "android/sense-runtime/src/main/kotlin/dev/paopen/sense/SenseRuntime.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeBridge.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeEvents.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeNode.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgePermissions.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeQueue.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeSensors.kt",
+        "android/app/src/main/kotlin/dev/paopen/pa_mobile/EdgeServices.kt",
+        "lib/state/edge_sync.dart",
+        "lib/ui/edge_screen.dart",
+        "android/sense-runtime/build.gradle.kts"
+      ],
+      "last_tag": "node-sense_runtime-s28",
+      "impl": "built",
+      "refs": [
+        "docs/edge-sync.md",
+        "docs/sense-runtime.md"
+      ],
+      "verify": {
+        "level": "unit",
+        "date": "2026-12-14"
+      }
+    },
+    {
+      "id": "native_api",
+      "label": "Flutter 与原生接口",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "Flutter 负责界面、草稿和交互，原生端持有连接和持久状态。统一命令、查询、事件与能力发现，优先考虑 Pigeon。每项职责迁移后只保留一个执行方。",
+      "file_path": "",
+      "last_tag": "",
+      "impl": "planned",
+      "refs": [
+        ".arch/native-runtime.md"
+      ]
+    },
+    {
+      "id": "kotlin_runtime",
+      "label": "Android · Kotlin 底座",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "计划从 Dart 分步接管加密连接、消息与 ACK、通知与后台调度、现有感知模块同步及媒体。前台服务维护连接，网络恢复与 WorkManager 触发补收补传。",
+      "file_path": "",
+      "last_tag": "",
+      "impl": "planned",
+      "refs": [
+        ".arch/native-runtime.md#统一接口",
+        ".arch/native-runtime.md#后台连接与同步",
+        ".arch/native-runtime.md#迁移顺序与验收"
+      ]
+    },
+    {
+      "id": "swift_runtime",
+      "label": "iOS · Swift 底座",
+      "status": "solid",
+      "type": "port",
+      "stage": "",
+      "spec": "计划复用 Android 验证后的接口。Swift 负责本机状态、同步和媒体，利用 APNs 和 BGTaskScheduler 的可用窗口，真实来电接入 PushKit 与 CallKit。",
+      "file_path": "",
+      "last_tag": "",
+      "impl": "planned",
+      "refs": [
+        ".arch/native-runtime.md#统一接口",
+        ".arch/native-runtime.md#后台连接与同步",
+        ".arch/native-runtime.md#迁移顺序与验收"
+      ]
     }
   ],
   "edges": [
@@ -147,6 +234,26 @@
       "from": "service_dispatch",
       "to": "final_output",
       "contract": "由主机确认的操作结果、同步游标与可恢复状态"
+    },
+    {
+      "from": "service_dispatch",
+      "to": "sense_runtime",
+      "contract": "已配对节点的程序、自动化和执行回执"
+    },
+    {
+      "from": "user_intent",
+      "to": "native_api",
+      "contract": "目标路径：界面提交操作，按游标接收快照与增量"
+    },
+    {
+      "from": "native_api",
+      "to": "kotlin_runtime",
+      "contract": "Android 实现，按配对隔离命令、持久状态与回执"
+    },
+    {
+      "from": "native_api",
+      "to": "swift_runtime",
+      "contract": "iOS 实现，同一接口按系统能力降级"
     }
   ]
 }

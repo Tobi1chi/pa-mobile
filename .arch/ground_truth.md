@@ -60,15 +60,49 @@
 
 - [GT-10] 路线 B：UI 渲染全面收口为纯原生 Flutter（Android/iOS 统一），淘汰临时 WebView HTML 画板、CSS zoom 缩放与 filter:invert 假深色模式。 -> 架构约束：视觉色板、圆角、阴影与浅/深色/主题色/材质包全部收口为 ThemeExtension<PaTokens>；高频状态（RTT、输入中、在线态、通话音量）与消息列表拆分为细粒度局部刷新（ValueListenableBuilder/AnimatedBuilder），长列表一律 ListView.builder 虚拟化并用 RepaintBoundary 隔离；按阶段替换：1) 浏览器观看/接管与音视频通话直接纯原生实现；2) 核心对话首屏切回对齐 12/10 视觉的原生 ThreadScreen；3) 其余辅助/设置页按功能迭代逐批迁离 WebView 直至卸载 webview_flutter。
   - 来源：docs/ux/mobile-contracts.md · 日期：2026-12-10
-
-## 作用域 · entry_input, user_intent
-
-- [GT-12] 已落地纯 Dart Noise_IK_25519_ChaChaPoly_SHA256（含持久化 X25519 静态密钥绑定二维码配对）+ flutter_webrtc 1.7.0 真实浏览器 H.264 与通话 Opus 媒体适配器，并与 Go pa-remote-sidecar 跑通联调。 -> 架构约束：移动端加密控制面采用纯 Dart Noise IK（零原生加密 FFI 依赖，静态 X25519 私钥存系统安全存储并在 /pa-app/pair 200 时与主机双向钉扎），热媒体面采用 flutter_webrtc 1.7.0（PaRemoteBrowserMediaPort / PaRemoteCallMediaPort）经加密隧道获取 ICE/TURN 凭证并走 SDP-over-Noise。
-  - 来源：待办项 OI-12 · 日期：2026-12-10
+- [GT-23] Android 35 模拟器在有审批卡且输入多行时挤掉聊天区，窄屏发送行溢出；未确认飞书绑定时离线文案仍承诺该通道可处理审批。 -> 架构约束：小屏和键盘场景保留消息和输入路径，待处理项可恢复。主机名称、离线通道与看板空状态依据实际可用数据呈现。
+  - 来源：docs/ux/mobile-contracts.md · 日期：2026-12-13
+- [GT-29] 已选定材质包 v2 方案 B，当前 v1 仅覆盖对话背景纹理。 -> 架构约束：v2 只接收声明式配置和本地素材，兼容 v1。允许覆盖现有组件视觉、声音和动效，页面结构、交互、权限和审批语义由应用控制。先交付资源解析、主题与九宫格组件。
+  - 来源：.arch/resource-pack.md · 日期：2026-12-14
 
 ## 作用域 · core_transform, user_intent
 
-- [GT-13] Android 调试构建已编译 PaSyncService，冷控制连接与通知状态由同一个 Dart 控制器推进。组件测试覆盖宿主连接状态、解绑、审批重放、重复点击和过期。 -> 架构约束：可见配对 Activity 启动 specialUse 服务，系统允许恢复时共用单引擎和安全存储。浏览器和通话媒体按需建连，锁屏审批解锁后走同一主机出站队列。OI-11 保留真机验收。
-  - 来源：docs/ux/mobile-contracts.md#触达与审批 · 日期：2026-12-10
 - [GT-14] Android 35 模拟器经真实 Go Noise IK 边缘与合成主机走通划掉任务、进程回收恢复、锁屏档位 2/3/4 和审批回传。 -> 架构约束：真机厂商省电策略和真实来电、录音与眼镜继续由 OI-11 验收。
   - 来源：docs/ux/mobile-contracts.md#触达与审批 · 日期：2026-12-10
+
+## 作用域 · sense_runtime, service_dispatch
+
+- [GT-22] 用户确认 PA 自主编写和管理手机端程序，可联网且可在 Runtime 专属空间创建文件和数据库。 -> 架构约束：保留旧版手动采集，另提供按用户授权的本地 JS、自动化、实体与执行服务。采样和上报解耦。手机提供查看、撤销与暂停。
+  - 来源：DSH-OpenPA/docs/design/mobile-edge.md · 日期：2026-12-13
+
+## 作用域 · sense_runtime
+
+- [GT-24] Android 35 模拟器验证了 QuickJS 异步程序、多文件、存储、越权拒绝与回滚。合成宿主使用实际 Kotlin 自动化字节码验证一次性唤醒、离线定时、数值持续条件和暂停取消。 -> 架构约束：模拟器和合成验证分开记录。真机 OS 权限、后台调度、实际振动与 TTS、蜂窝链路仍需 OI-17 验收。
+  - 来源：docs/sense-runtime.md · 日期：2026-12-14
+
+## 作用域 · user_intent, sense_runtime
+
+- [GT-25] Android 35 模拟器启动最终调试 APK，离线首页和审批卡正常，窄屏组件测试覆盖多行输入、发送及返回焦点。 -> 架构约束：重配前保留本地草稿并等队列确认。换配对时手机清理本地缓存并重新授权；主机历史保留。
+  - 来源：docs/ux/mobile-contracts.md · 日期：2026-12-14
+
+## 作用域 · native_api, user_intent, service_dispatch, kotlin_runtime, swift_runtime
+
+- [GT-26] 已确定 Flutter 统一界面，Kotlin 与 Swift 分别承载平台运行时。先迁移 Android，再按同一接口实现 iOS。 -> 架构约束：Flutter 发送用户意图并订阅快照与增量。原生端在系统允许的窗口独立处理连接、存储、通知、感知、设备和媒体。主机继续负责业务路由和审批。两端复用协议并按能力降级。
+  - 来源：.arch/native-runtime.md#统一接口 · 日期：2026-12-14
+
+## 作用域 · entry_input, native_api, kotlin_runtime, swift_runtime
+
+- [GT-27] 现有 Android 使用 Dart Noise IK、flutter_webrtc 与共享 FlutterEngine 的前台服务。已验证的配对、消息恢复和媒体行为是迁移基线。 -> 架构约束：原生迁移保留钉扎、加密和配对身份，消息落库后才 ACK。新旧实现分阶段交接，避免两个连接或队列同时写入。Flutter 媒体页面通过端口控制原生会话。
+  - 来源：docs/ux/mobile-contracts.md#触达与审批 · 日期：2026-12-14 · 取代：GT-12, GT-13
+
+## 作用域 · kotlin_runtime, swift_runtime, sense_runtime
+
+- [GT-28] 后台同步采用连接复用、事件驱动恢复和周期补传，消息与感知任务独立。 -> 架构约束：网络恢复、系统唤醒或本地任务到期时合并建连。Android 用 WorkManager 兜底，iOS 按系统窗口同步。推送只提供唤醒提示，数据走配对通道。验收分别记录同步延迟与实时来电。
+  - 来源：.arch/native-runtime.md#后台连接与同步 · 日期：2026-12-14
+
+## 已被取代（focus / export-task 默认不展示）
+
+- [GT-12] 已落地纯 Dart Noise_IK_25519_ChaChaPoly_SHA256（含持久化 X25519 静态密钥绑定二维码配对）+ flutter_webrtc 1.7.0 真实浏览器 H.264 与通话 Opus 媒体适配器，并与 Go pa-remote-sidecar 跑通联调。 -> 架构约束：移动端加密控制面采用纯 Dart Noise IK（零原生加密 FFI 依赖，静态 X25519 私钥存系统安全存储并在 /pa-app/pair 200 时与主机双向钉扎），热媒体面采用 flutter_webrtc 1.7.0（PaRemoteBrowserMediaPort / PaRemoteCallMediaPort）经加密隧道获取 ICE/TURN 凭证并走 SDP-over-Noise。
+  - 作用域：entry_input, user_intent · 由 GT-27 取代
+- [GT-13] Android 调试构建已编译 PaSyncService，冷控制连接与通知状态由同一个 Dart 控制器推进。组件测试覆盖宿主连接状态、解绑、审批重放、重复点击和过期。 -> 架构约束：可见配对 Activity 启动 specialUse 服务，系统允许恢复时共用单引擎和安全存储。浏览器和通话媒体按需建连，锁屏审批解锁后走同一主机出站队列。OI-11 保留真机验收。
+  - 作用域：core_transform, user_intent · 由 GT-27 取代
