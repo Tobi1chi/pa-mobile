@@ -62,3 +62,13 @@ JS 支持 `await`。除上表操作外，另有 storage.get(key)、set(key,value
 ```
 
 trigger 支持 event、manual、startup、time（at 为 HH:mm）、interval（minutes 或 seconds）、state（entity、from、to、for）、numeric_state（entity、above、below）。for 接受如 30s、5m、1h。condition 可省略，支持 state、numeric_state、time（after/before）、and/or（conditions 数组）、not（condition）、js（code 为 async 函数体）。动作支持 service.call（service、params）、script.run（script、args）、sense.report（data）、agent.wake（reason、data）、event.emit（event、data）、state.set（entity、value、attributes）、delay（ms）。可用单个 action 或 actions 数组，mode 支持 single、restart、queued、parallel。脚本动作缺省 args 为触发数据。一次性订阅用 once，expires 为 UTC 毫秒。
+
+### 通知事件与上报
+
+手机默认不上传通知正文。用户需同时允许读取通知、执行规则和上报。下面的例子只处理目标应用的通知更新。条件和脚本仍用 `args.app`、`args.text` 等原有字段。
+
+```json
+{"action":"deploy","id":"demo-changes","automation":{"trigger":{"type":"event","event":"notification.updated"},"condition":{"type":"js","code":"return args.app === 'org.example.demo'"},"actions":[{"type":"sense.report"}],"mode":"queued"},"permissions":["phone.notifications","script","report"]}
+```
+
+需要接收新增或移除时，分别用独立规则订阅 `notification.posted` 或 `notification.removed`，保持相同的应用范围。省略 `sense.report` 的 `data` 时，通知标题和正文连同事件名、实例编号与修订号上报，详见[同步协议](edge-sync.md)。显式指定 `data` 时只发送该值。只需计数或摘要时，选用自定义上报，不要部署转发原文的动作。

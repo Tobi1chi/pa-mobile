@@ -84,7 +84,7 @@ internal class NativeNotices(private val app: Context) {
         val body = item.optString(if (approval) "body" else "text")
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_pa_notification).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(tap()).setOngoing(call).setAutoCancel(!call).setOnlyAlertOnce(true)
             .setCategory(when { call -> Notification.CATEGORY_CALL; approval -> Notification.CATEGORY_REMINDER; else -> Notification.CATEGORY_MESSAGE })
             .setPriority(if (tier == 2) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)

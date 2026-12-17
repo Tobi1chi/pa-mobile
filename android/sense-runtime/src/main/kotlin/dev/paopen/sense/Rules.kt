@@ -146,13 +146,13 @@ internal class RuleExecution(
         }
     }
 
-    fun perform(action: JSONObject) {
+    fun perform(action: JSONObject, report: JSONObject) {
         checkAllowed()
         fun execute(name: String,vararg args: Any?) = call(name,JSONArray(args.toList()))
         when (action.getString("type")) {
             "service.call" -> execute("service.call",action.getString("service"),action.optJSONObject("params") ?: JSONObject())
             "script.run" -> execute("script.run",action.getString("script"),action.opt("args") ?: data)
-            "sense.report" -> execute("agent.report",action.opt("data") ?: data)
+            "sense.report" -> execute("agent.report",action.opt("data") ?: report)
             "agent.wake" -> execute("agent.wake",action.getString("reason"),action.opt("data") ?: JSONObject().put("watch",spec.getString("id")))
             "event.emit" -> execute("events.emit",action.getString("event"),action.optJSONObject("data") ?: JSONObject())
             "state.set" -> execute("state.set",action.getString("entity"),action.get("value"),action.optJSONObject("attributes") ?: JSONObject())

@@ -10,7 +10,7 @@ internal class Automation(private val runtime: SenseRuntime) {
     private val workers = Executors.newFixedThreadPool(4)
     private val chain = ThreadLocal<Set<String>>()
     private val jobs = mutableMapOf<String,MutableList<Job>>()
-    private data class Job(val id: String, val data: JSONObject, val ancestors: Set<String>)
+    private data class Job(val id: String, val data: JSONObject, val ancestors: Set<String>, val notification: Boolean)
     private fun now() = System.currentTimeMillis()
 
     fun clear() = jobs.clear()
@@ -111,7 +111,7 @@ internal class Automation(private val runtime: SenseRuntime) {
             val type = trigger.getString("type")
             if ((type == "startup" && name == "runtime.started") ||
                 (type == "event" && trigger.getString("event") == name)) {
-                submit(id,data)
+                submit(id, data, notification = grant == "phone.notifications" && data.has("instance"))
             }
         }
     }
@@ -164,7 +164,7 @@ internal class Automation(private val runtime: SenseRuntime) {
         }
     }
 
-    private fun submit(id: String, data: JSONObject): Boolean {
+    private fun submit(id: String, data: JSONObject, notification: Boolean = false): Boolean {
         val ancestors = chain.get().orEmpty()
         if (id in ancestors || ancestors.size >= 8) return false
         val rule = current(id)?.getJSONObject("automation") ?: return false
@@ -178,7 +178,7 @@ internal class Automation(private val runtime: SenseRuntime) {
             }
         }
         if (queue.size >= 16 || jobs.values.sumOf { it.size } >= 64) return false
-        val job = Job(id,JSONObject(data.toString()),ancestors + id)
+        val job = Job(id, JSONObject(data.toString()), ancestors + id, notification)
         queue.add(job)
         if (mode != "queued" || queue.size == 1) schedule(job,queue,mode)
         return true
@@ -193,7 +193,10 @@ internal class Automation(private val runtime: SenseRuntime) {
                 runtime.execute("watch/$id") { run ->
                     val spec = synchronized(runtime) { if (valid()) current(id) else null } ?: return@execute false
                     val rule = spec.getJSONObject("automation")
-                    val action = RuleExecution(runtime,run,spec,job.data)
+                    // Conditions and scripts keep flat arguments. Only a default
+                    // report forwards the original native notification envelope.
+                    val args = if (job.notification) job.data.getJSONObject("state") else job.data
+                    val action = RuleExecution(runtime,run,spec,args)
                     if (!action.matches(rule.optJSONObject("condition"))) return@execute false
                     synchronized(runtime) {
                         if (!valid() || current(id) == null) return@execute false
@@ -205,7 +208,7 @@ internal class Automation(private val runtime: SenseRuntime) {
                     }
                     for (step in rule.actions()) {
                         check(rule.optLong("expires",spec.optLong("expires",Long.MAX_VALUE)) > now()) { "Watch expired" }
-                        action.perform(step)
+                        action.perform(step, job.data)
                     }
                     true
                 }

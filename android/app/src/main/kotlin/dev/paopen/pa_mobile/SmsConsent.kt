@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.google.android.gms.auth.api.phone.SmsRetriever
 import com.google.android.gms.common.api.Status
 import io.flutter.plugin.common.MethodChannel
@@ -35,18 +36,15 @@ internal class SmsConsent(private val activity: Activity, private val visible: (
         }
     }
 
-    @Suppress("DEPRECATION")
     fun start(result: MethodChannel.Result) {
         if (reply != null || awaitingConsent || !visible()) {
             result.success(null)
             return
         }
         val filter = IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION)
-        if (Build.VERSION.SDK_INT >= 33) {
-            activity.registerReceiver(receiver, filter, SmsRetriever.SEND_PERMISSION, null, Context.RECEIVER_EXPORTED)
-        } else {
-            activity.registerReceiver(receiver, filter, SmsRetriever.SEND_PERMISSION, null)
-        }
+        ContextCompat.registerReceiver(
+            activity, receiver, filter, SmsRetriever.SEND_PERMISSION, null, ContextCompat.RECEIVER_EXPORTED,
+        )
         listening = true
         reply = result
         SmsRetriever.getClient(activity).startSmsUserConsent(null).addOnFailureListener {

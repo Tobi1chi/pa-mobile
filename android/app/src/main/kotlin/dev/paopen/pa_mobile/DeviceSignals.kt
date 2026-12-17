@@ -21,27 +21,55 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.round
 
 private fun settings(context: Context) = context.getSharedPreferences("pa_signals", Context.MODE_PRIVATE)
 private fun day() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
 
+/** Capture order at the listener. Different watch workers can enqueue out of order. */
+internal class NotificationReports {
+    private class Notice(val id: String = UUID.randomUUID().toString(), var revision: Int = 0)
+    private val active = mutableMapOf<String, Notice>()
+
+    fun reset(keys: List<String> = emptyList()) {
+        active.clear()
+        for (key in keys) active[key] = Notice()
+    }
+
+    fun record(state: JSONObject, removed: Boolean, at: Long = System.currentTimeMillis()): JSONObject {
+        val key = state.getString("key")
+        val prior = active[key]
+        val notice = prior ?: Notice()
+        if (removed) active.remove(key) else active[key] = notice
+        val event = when {
+            removed -> "notification.removed"
+            prior == null -> "notification.posted"
+            else -> "notification.updated"
+        }
+        return JSONObject().put("entity", "phone.notifications").put("source", "android")
+            .put("event", event).put("state", state).put("at", at)
+            .put("instance", notice.id).put("revision", ++notice.revision)
+    }
+}
+
 class PaNotificationCounter : NotificationListenerService() {
-    private val keys = mutableSetOf<String>()
+    private val notices = NotificationReports()
 
     override fun onListenerConnected() {
         EdgeNode.listener = this
         if (EdgeNode.current?.allowed("phone.notifications") == true) {
-            activeNotifications?.forEach { keys.add(it.key) }
-        }
+            notices.reset(activeNotifications?.map { it.key }.orEmpty())
+        } else notices.reset()
     }
 
     override fun onListenerDisconnected() {
         if (EdgeNode.listener === this) EdgeNode.listener = null
-        keys.clear()
+        notices.reset()
     }
 
     override fun onDestroy() {
@@ -50,21 +78,22 @@ class PaNotificationCounter : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        keys.remove(sbn.key)
-        deliver(sbn, "notification.removed")
+        deliver(sbn, removed = true)
     }
 
-    private fun deliver(sbn: StatusBarNotification, event: String) {
-        val node = EdgeNode.current ?: return
-        if (sbn.packageName != packageName && node.allowed("phone.notifications")) {
-            node.event("phone.notifications", event, sbn.edgeNotification())
+    private fun deliver(sbn: StatusBarNotification, removed: Boolean) {
+        val node = EdgeNode.current
+        if (node == null || !node.allowed("phone.notifications")) {
+            notices.reset()
+            return
         }
+        if (sbn.packageName == packageName) return
+        val report = notices.record(sbn.edgeNotification(), removed)
+        node.event("phone.notifications", report.getString("event"), report)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (EdgeNode.current?.allowed("phone.notifications") == true) {
-            deliver(sbn, if (keys.add(sbn.key)) "notification.posted" else "notification.updated")
-        }
+        deliver(sbn, removed = false)
         val prefs = settings(this)
         if (sbn.packageName == packageName || !prefs.getBoolean("notifications", false)) return
         val today = day()
