@@ -67,7 +67,7 @@ internal class HubPeer(
                     while (true) {
                         val kind = stream.readUnsignedByte()
                         val size = stream.readInt()
-                        if (size !in 0..32768) throw IOException("bad Iroh packet")
+                        if (size !in 0..(if (kind == 6) 2097152 else 32768)) throw IOException("bad Iroh packet")
                         val data = ByteArray(size)
                         stream.readFully(data)
                         post { packet(kind, data) }
@@ -86,6 +86,8 @@ internal class HubPeer(
                 if (first) put(0, noise.start(edgeJson("deviceId" to device).toString().toByteArray()))
                 else routeChanged()
             }
+            6 -> if (established) { if (data.isEmpty()) video = false; HubBrowser.frame(data) }
+            8 -> if (established) PaCallRuntime.play(data)
             0 -> if (established) receive(noise.decrypt(data)) else {
                 noise.finish(data)
                 established = true
@@ -106,6 +108,15 @@ internal class HubPeer(
         check(!closed && outgoing.offer(kind to data))
     }
     fun send(bytes: ByteArray, localOnly: Boolean = false) = put(if (localOnly) 4 else 0, noise.encrypt(bytes))
+
+    fun capture(frame: ByteArray) {
+        if (outgoing.size < 8) outgoing.offer(8 to frame)
+    }
+
+    private var video = false
+    fun subscribe() {
+        if (!video) { put(6, byteArrayOf()); video = true }
+    }
 
     fun close() {
         closed = true

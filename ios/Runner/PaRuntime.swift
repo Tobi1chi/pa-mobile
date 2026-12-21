@@ -27,6 +27,9 @@ final class PaRuntime {
       refresh(id) { result in task.setTaskCompleted(success: result != .failed) }
     }
     media.send = { [weak self] packet in self?.send(packet) }
+    media.capture = { [weak self] bytes in
+      self?.queue.async { [weak self] in self?.connection?.capture(bytes) }
+    }
     media.onEnd = { [weak self] in
       self?.calls.ended()
       self?.pauseIfIdle()
@@ -186,6 +189,18 @@ final class PaRuntime {
     let link = try PaTransport(binding, queue: queue)
     connection = link
     let scope = binding.scope
+    link.mediaPath = { [weak self] active in
+      DispatchQueue.main.async {
+        if self?.activeScope == scope { self?.media.transport(active) }
+      }
+    }
+    link.mediaPacket = { [weak self] tag, bytes in
+      DispatchQueue.main.async {
+        guard self?.activeScope == scope else { return }
+        if tag == 8 { self?.media.play(bytes) }
+        else { HubBrowser.shared.frame(bytes) }
+      }
+    }
     link.event = { [weak self] info in
       DispatchQueue.main.async {
         guard let self, self.activeScope == scope else { return }
@@ -279,8 +294,8 @@ final class PaRuntime {
       guard let link = self.connection, link.binding.scope == scope else { return }
       do {
         try link.send(packet)
-        if packet["t"] as? String == "rtc.ice_servers" { link.voiceSessionID = id }
-        if packet["t"] as? String == "rtc.close", link.voiceSessionID == id { link.voiceSessionID = nil }
+        if packet["t"] as? String == "media.open" { link.voiceSessionID = id }
+        if packet["t"] as? String == "media.close", link.voiceSessionID == id { link.voiceSessionID = nil }
       } catch {
         DispatchQueue.main.async { if self.activeScope == scope { self.media.disconnect(sessionID: id) } }
       }

@@ -22,65 +22,6 @@ class TunneledHttpResponse {
   String get bodyText => utf8.decode(body);
 }
 
-class RtcIceServer {
-  const RtcIceServer({required this.urls, this.username, this.credential});
-  final List<String> urls;
-  final String? username;
-  final String? credential;
-
-  Map<String, dynamic> toWebRtcMap() => {
-        'urls': urls.length == 1 ? urls.first : urls,
-        if (username != null && username!.isNotEmpty) 'username': username,
-        if (credential != null && credential!.isNotEmpty) 'credential': credential,
-      };
-
-  static List<RtcIceServer> parseList(dynamic raw) {
-    if (raw is! List) return const [];
-    final out = <RtcIceServer>[];
-    for (final item in raw) {
-      if (item is! Map) continue;
-      final urlsRaw = item['urls'] ?? item['URLs'];
-      final urls = <String>[];
-      if (urlsRaw is String && urlsRaw.isNotEmpty) {
-        urls.add(urlsRaw);
-      } else if (urlsRaw is List) {
-        for (final u in urlsRaw) {
-          if (u is String && u.isNotEmpty) urls.add(u);
-        }
-      }
-      if (urls.isEmpty) continue;
-      final user = (item['username'] ?? item['Username']) as String?;
-      final cred = (item['credential'] ?? item['Credential']) as String?;
-      out.add(RtcIceServer(urls: urls, username: user, credential: cred));
-    }
-    return out;
-  }
-}
-
-class RtcAnswerResult {
-  const RtcAnswerResult({
-    required this.sessionId,
-    required this.sdp,
-    this.iceServers = const [],
-  });
-  final String sessionId;
-  final String sdp;
-  final List<RtcIceServer> iceServers;
-}
-
-class RtcIceCandidateEvent {
-  const RtcIceCandidateEvent({
-    required this.sessionId,
-    required this.candidate,
-    this.sdpMid = '',
-    this.sdpMLineIndex = 0,
-  });
-  final String sessionId;
-  final String candidate;
-  final String sdpMid;
-  final int sdpMLineIndex;
-}
-
 /// One authenticated Noise IK control-plane tunnel (over LAN WSS or Zero-Knowledge Relay).
 class RemoteTunnel {
   RemoteTunnel._(
@@ -121,9 +62,9 @@ class RemoteTunnel {
   bool _closed = false;
 
   final _pendingHttp = <String, Completer<TunneledHttpResponse>>{};
-  final _pendingIceServers = <String, Completer<List<RtcIceServer>>>{};
-  final _pendingRtcAnswers = <String, Completer<RtcAnswerResult>>{};
-  final _rtcIceStreams = <String, StreamController<RtcIceCandidateEvent>>{};
+  final _media = StreamController<Map<String,dynamic>>.broadcast();
+  Stream<Map<String,dynamic>> get media => _media.stream;
+  void sendMedia(Map<String,dynamic> envelope) => _sendEnvelope(envelope);
   final _wsStreams = <String, _TunneledWsChannel>{};
   final _closedController = StreamController<void>.broadcast();
 
@@ -376,39 +317,10 @@ class RemoteTunnel {
         case 'device.revoked':
           _onDone(code: 4401, reason: 'device-revoked');
           unawaited(close());
-        case 'rtc.ice_servers':
-          final id = env['id'] as String?;
-          final c = id == null ? null : _pendingIceServers.remove(id);
-          if (c != null && !c.isCompleted) {
-            c.complete(RtcIceServer.parseList(env['iceServers']));
-          }
-        case 'rtc.answer':
-          final sessionId = env['sessionId'] as String?;
-          final sdp = env['sdp'] as String? ?? '';
-          if (sessionId != null) {
-            final c = _pendingRtcAnswers.remove(sessionId);
-            if (c != null && !c.isCompleted) {
-              c.complete(RtcAnswerResult(
-                sessionId: sessionId,
-                sdp: sdp,
-                iceServers: RtcIceServer.parseList(env['iceServers']),
-              ));
-            }
-          }
-        case 'rtc.ice':
-          final sessionId = env['sessionId'] as String?;
-          final candidate = env['candidate'] as String?;
-          if (sessionId != null && candidate != null && candidate.isNotEmpty) {
-            final ctrl = _rtcIceStreams[sessionId];
-            if (ctrl != null && !ctrl.isClosed) {
-              ctrl.add(RtcIceCandidateEvent(
-                sessionId: sessionId,
-                candidate: candidate,
-                sdpMid: env['sdpMid'] as String? ?? '',
-                sdpMLineIndex: (env['sdpMLineIndex'] as num?)?.toInt() ?? 0,
-              ));
-            }
-          }
+        case 'media.opened':
+        case 'media.close':
+        case 'media.denied':
+          if (!_closed) _media.add(env);
       }
   }
 
@@ -419,18 +331,7 @@ class RemoteTunnel {
       if (!c.isCompleted) c.completeError(const SocketException('remote tunnel closed'));
     }
     _pendingHttp.clear();
-    for (final c in _pendingIceServers.values) {
-      if (!c.isCompleted) c.completeError(const SocketException('remote tunnel closed'));
-    }
-    _pendingIceServers.clear();
-    for (final c in _pendingRtcAnswers.values) {
-      if (!c.isCompleted) c.completeError(const SocketException('remote tunnel closed'));
-    }
-    _pendingRtcAnswers.clear();
-    for (final ctrl in _rtcIceStreams.values) {
-      if (!ctrl.isClosed) ctrl.close();
-    }
-    _rtcIceStreams.clear();
+    _media.close();
     for (final ch in _wsStreams.values) {
       ch._markClosed(code, reason);
     }
@@ -487,97 +388,6 @@ class RemoteTunnel {
       throw TimeoutException('tunneled WS open timeout: $path');
     });
     return ch;
-  }
-
-  /// Fetches short-lived STUN/TURN ICE server credentials from the host over
-  /// the encrypted Noise IK tunnel before creating a WebRTC PeerConnection.
-  Future<List<RtcIceServer>> fetchIceServers({Duration timeout = const Duration(seconds: 10)}) async {
-    final id = uuidV4();
-    final c = Completer<List<RtcIceServer>>();
-    _pendingIceServers[id] = c;
-    try {
-      _sendEnvelope({'t': 'rtc.ice_servers', 'id': id});
-    } catch (e) {
-      _pendingIceServers.remove(id);
-      rethrow;
-    }
-    return c.future.timeout(timeout, onTimeout: () {
-      _pendingIceServers.remove(id);
-      throw TimeoutException('rtc.ice_servers timeout');
-    });
-  }
-
-  /// Subscribes to trickled remote ICE candidates for [sessionId].
-  Stream<RtcIceCandidateEvent> rtcIceCandidates(String sessionId) {
-    final ctrl = _rtcIceStreams.putIfAbsent(sessionId, () => StreamController<RtcIceCandidateEvent>.broadcast());
-    return ctrl.stream;
-  }
-
-  /// Sends an encrypted SDP offer over Noise IK (Zero-Trust Lock #3) and awaits
-  /// the host's encrypted SDP answer.
-  Future<RtcAnswerResult> sendRtcOffer({
-    required String sessionId,
-    required String kind,
-    required String sdp,
-    String? taskId,
-    String? windowId,
-    String? resumeToken,
-    String? voiceTicket,
-    Duration timeout = const Duration(seconds: 15),
-  }) async {
-    _rtcIceStreams.putIfAbsent(sessionId, () => StreamController<RtcIceCandidateEvent>.broadcast());
-    final c = Completer<RtcAnswerResult>();
-    _pendingRtcAnswers[sessionId] = c;
-    try {
-      _sendEnvelope({
-        't': 'rtc.offer',
-        'sessionId': sessionId,
-        'kind': kind,
-        'sdp': sdp,
-        if (taskId != null && taskId.isNotEmpty) 'taskId': taskId,
-        if (windowId != null && windowId.isNotEmpty) 'windowId': windowId,
-        if (resumeToken != null && resumeToken.isNotEmpty) 'resumeToken': resumeToken,
-        'voiceTicket': ?voiceTicket,
-      });
-    } catch (e) {
-      _pendingRtcAnswers.remove(sessionId);
-      rethrow;
-    }
-    return c.future.timeout(timeout, onTimeout: () {
-      _pendingRtcAnswers.remove(sessionId);
-      throw TimeoutException('rtc.offer timeout ($kind:$sessionId)');
-    });
-  }
-
-  /// Sends one trickled local ICE candidate over the encrypted Noise tunnel.
-  void sendRtcIce({
-    required String sessionId,
-    required String candidate,
-    String sdpMid = '',
-    int sdpMLineIndex = 0,
-  }) {
-    if (_closed || candidate.isEmpty) return;
-    _sendEnvelope({
-      't': 'rtc.ice',
-      'sessionId': sessionId,
-      'candidate': candidate,
-      'sdpMid': sdpMid,
-      'sdpMLineIndex': sdpMLineIndex,
-    });
-  }
-
-  /// Closes a WebRTC session on the host (also revoking browser leases / voice).
-  void closeRtcSession(String sessionId) {
-    final ctrl = _rtcIceStreams.remove(sessionId);
-    if (ctrl != null && !ctrl.isClosed) ctrl.close();
-    final pending = _pendingRtcAnswers.remove(sessionId);
-    if (pending != null && !pending.isCompleted) {
-      pending.completeError(StateError('rtc session closed locally'));
-    }
-    if (_closed) return;
-    try {
-      _sendEnvelope({'t': 'rtc.close', 'sessionId': sessionId});
-    } catch (_) {}
   }
 
   Future<void> close() async {

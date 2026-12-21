@@ -25,6 +25,7 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    HubBrowser.shared.register(engineBridge.applicationRegistrar)
     PaRuntime.shared.attach(engineBridge.applicationRegistrar.messenger())
   }
 }

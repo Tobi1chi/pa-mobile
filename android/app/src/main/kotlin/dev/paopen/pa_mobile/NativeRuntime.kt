@@ -64,6 +64,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                 else if (phase == "waiting" && deadline == null) ensureConnected()
             }
         }
+        PaCallRuntime.capture = { frame -> serial.execute { tunnel?.capture(frame) } }
         PaCallRuntime.send = { envelope ->
             val owner = tunnel
             serial.execute { if (phase == "online" && tunnel === owner) send(envelope) }
@@ -322,8 +323,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                 transfers.route="offline"
                 transfers.disconnect()
                 extensions.disconnect()
-            }, hubPrefs.getBoolean("enabled",true),
-                BuildConfig.DEBUG && hubPrefs.getBoolean("forceDirect",false))
+            }, hubPrefs.getBoolean("enabled",true))
             state("connecting")
             trace.add("dial", path, attempt)
             deadline = serial.schedule({ failed("dial_timeout", null) }, if (relay) 16L else 7L, TimeUnit.SECONDS)
@@ -351,7 +351,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         if (env.optString("sid") != sid || !type.startsWith("ws.")) {
             val event = mapOf("scope" to scope, "kind" to "envelope", "data" to env.toString())
             main.post {
-                if (!type.startsWith("rtc.") || !PaCallRuntime.receive(env)) channel?.invokeMethod("event", event)
+                if (!type.startsWith("media.") || !PaCallRuntime.receive(env)) channel?.invokeMethod("event", event)
             }
             return
         }

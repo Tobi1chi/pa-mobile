@@ -1,12 +1,7 @@
-// Live flutter_webrtc + Noise IK implementation of [BrowserMediaPort] talking
-// directly to the Go pa-remote sidecar (SDP-over-Noise, H.264 VideoTrack,
-// GT-04 lease-gated `browser-input` DataChannel).
-
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/remote_transport.dart';
@@ -31,16 +26,17 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
   final int defaultHeight;
 
   final _snapCtrl = StreamController<BrowserMediaSnapshot>.broadcast();
-  final RTCVideoRenderer _renderer = RTCVideoRenderer();
-  bool _rendererReady = false;
-  bool _hasVideoStream = false;
+  static const _browser = MethodChannel('dev.paopen.pa_mobile/browser');
+  int? _texture;
+  Timer? _timeout;
+  bool _rendered = false;
+  late double _remoteWidth;
+  late double _remoteHeight;
   bool _disposed = false;
   int _generation = 0;
 
   RemoteTunnel? _tunnel;
-  RTCPeerConnection? _pc;
-  RTCDataChannel? _inputDc;
-  StreamSubscription<RtcIceCandidateEvent>? _iceSub;
+  StreamSubscription<Map<String,dynamic>>? _mediaSub;
   StreamSubscription<void>? _tunnelCloseSub;
   String? _sessionId;
 
@@ -62,13 +58,6 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
         if (authToken.isNotEmpty) 'Authorization': 'Bearer $authToken',
         'Content-Type': 'application/json',
       };
-
-  Future<void> _ensureRenderer() async {
-    if (_rendererReady) return;
-    await _renderer.initialize();
-    if (_disposed) return _renderer.dispose();
-    _rendererReady = true;
-  }
 
   Future<List<BrowserTaskInfo>> _fetchTasks(RemoteTunnel tunnel) async {
     try {
@@ -118,8 +107,6 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     if (!active()) return;
     _emit(_current.copyWith(mode: BrowserControlMode.connecting, clearLease: true, clearError: true));
     try {
-      await _ensureRenderer();
-      if (!active()) return;
       final tunnel = await tunnelProvider();
       if (!active()) return;
       _tunnel = tunnel;
@@ -142,98 +129,52 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       }
       _emit(_current.copyWith(tasks: tasks, activeTaskId: target.taskId));
 
-      final iceServers = await tunnel.fetchIceServers();
-      if (!active()) return;
-      final pc = await createPeerConnection({
-        'iceServers': iceServers.isEmpty
-            ? [
-                {'urls': 'stun:stun.cloudflare.com:3478'}
-              ]
-            : iceServers.map((s) => s.toWebRtcMap()).toList(),
-      });
-      if (!active()) return await pc.dispose();
-      _pc = pc;
-
       final sessionId = 'br-${uuidV4()}';
       _sessionId = sessionId;
-
-      await pc.addTransceiver(
-        kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
-        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
-      );
-
-      pc.onTrack = (RTCTrackEvent event) {
-        if (!active()) return;
-        if (event.track.kind == 'video' && event.streams.isNotEmpty) {
-          _renderer.srcObject = event.streams.first;
-          _hasVideoStream = true;
-          _emit(_current.copyWith(mode: _current.mode == BrowserControlMode.connecting ? BrowserControlMode.watching : _current.mode));
+      void show() {
+        if (!active() || !_rendered || _texture == null) return;
+        _timeout?.cancel();
+        _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, clearError: true));
+      }
+      _browser.setMethodCallHandler((call) async {
+        if (!active() || call.arguments != sessionId) return;
+        if (call.method == 'rendered') {
+          _rendered = true;
+          show();
+        } else if (call.method == 'failed') {
+          _disconnect('浏览器视频解码或传输中断');
         }
-      };
-
-      pc.onIceCandidate = (RTCIceCandidate cand) {
-        if (!active()) return;
-        final raw = cand.candidate;
-        if (raw == null || raw.isEmpty) return;
-        tunnel.sendRtcIce(
-          sessionId: sessionId,
-          candidate: raw,
-          sdpMid: cand.sdpMid ?? '',
-          sdpMLineIndex: cand.sdpMLineIndex ?? 0,
-        );
-      };
-
-      pc.onConnectionState = (RTCPeerConnectionState state) {
-        if (!active()) return;
-        switch (state) {
-          case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
-            if (_current.mode == BrowserControlMode.connecting) {
-              _emit(_current.copyWith(mode: BrowserControlMode.watching, clearError: true));
-            }
-          case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-          case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
-          case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
-            _disconnect('画面连接已断开，写权限已自动收回');
-          default:
-            break;
-        }
-      };
-
-      final dc = await pc.createDataChannel('browser-input', RTCDataChannelInit());
-      if (!active()) return await dc.close();
-      _inputDc = dc;
-      dc.onDataChannelState = (state) {
-        if (active() && state == RTCDataChannelState.RTCDataChannelClosed) {
-          _disconnect('输入连接已断开，写权限已收回');
-        }
-      };
-      dc.onMessage = (RTCDataChannelMessage msg) {
-        if (!active() || msg.isBinary) return;
-        try {
-          final parsed = jsonDecode(msg.text) as Map<String, dynamic>;
-          if (parsed['ok'] == false && parsed['error'] == 'read-only' && _current.mode == BrowserControlMode.takenOver) {
-            _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true));
-          }
-        } catch (_) {}
-      };
-
-      _iceSub = tunnel.rtcIceCandidates(sessionId).listen((evt) {
-        unawaited(pc.addCandidate(RTCIceCandidate(evt.candidate, evt.sdpMid, evt.sdpMLineIndex)));
       });
-
-      final offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      if (!active()) return;
-      final answer = await tunnel.sendRtcOffer(
-        sessionId: sessionId,
-        kind: 'browser',
-        sdp: offer.sdp ?? '',
-        taskId: target.taskId,
-        windowId: target.windowId,
-      );
-      await pc.setRemoteDescription(RTCSessionDescription(answer.sdp, 'answer'));
-      if (!active()) return;
-      _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true, clearError: true));
+      _timeout = Timer(const Duration(seconds: 20), () {
+        if (active()) _disconnect('等待主机画面超时');
+      });
+      _mediaSub = tunnel.media.listen((message) async {
+        if (!active() || message['sessionId'] != sessionId) return;
+        switch (message['t']) {
+          case 'media.close':
+            _disconnect('浏览器画面已断开');
+          case 'media.denied':
+            final lease = _current.lease;
+            if (lease != null) unawaited(_release(tunnel, lease.taskId, lease.leaseId));
+            _emit(_current.copyWith(mode: BrowserControlMode.watching, clearLease: true));
+          case 'media.opened':
+            final size = jsonDecode(message['data'] as String) as Map;
+            final width = (size['width'] as int) > 0 ? size['width'] as int : defaultWidth;
+            final height = (size['height'] as int) > 0 ? size['height'] as int : defaultHeight;
+            _remoteWidth = width.toDouble();
+            _remoteHeight = height.toDouble();
+            _emit(_current.copyWith(videoAspectRatio: width / height, fps: size['fps'] as int?));
+            try {
+              final texture = await _browser.invokeMethod<int>('open', {'id': sessionId, 'width': width, 'height': height});
+              if (!active()) return;
+              _texture = texture;
+              show();
+            } on PlatformException {
+              if (active()) _disconnect('无法启动浏览器画面');
+            }
+        }
+      });
+      tunnel.sendMedia({'t':'media.open','sessionId':sessionId,'kind':'browser','taskId':target.taskId,'windowId':target.windowId});
     } catch (_) {
       if (active()) _disconnect('无法连接浏览器画面');
     }
@@ -278,7 +219,7 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
   Future<BrowserLease?> requestTakeover(String taskId) async {
     final tunnel = _tunnel;
     final task = _current.tasks.where((t) => t.taskId == taskId).firstOrNull;
-    if (tunnel == null || tunnel.isClosed || task == null || !task.supportsTakeover) return null;
+    if (!_rendered || _texture == null || _current.activeTaskId != taskId || tunnel == null || tunnel.isClosed || task == null || !task.supportsTakeover) return null;
     final generation = _generation;
     bool active() => !_disposed && generation == _generation && !tunnel.isClosed;
     String? grantedToken;
@@ -385,13 +326,13 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     }
   }
 
-  double get _remoteWidth => _renderer.videoWidth > 0 ? _renderer.videoWidth.toDouble() : defaultWidth.toDouble();
-  double get _remoteHeight => _renderer.videoHeight > 0 ? _renderer.videoHeight.toDouble() : defaultHeight.toDouble();
+  void _input(String leaseId, String payload) {
+    if (!_rendered || _current.lease?.leaseId != leaseId || _tunnel?.isClosed != false) return;
+    _tunnel!.sendMedia({'t':'media.input', 'sessionId':_sessionId, 'leaseToken':leaseId,'data':payload});
+  }
 
   @override
   Future<void> sendPointer(String leaseId, BrowserPointerEvent event) async {
-    final dc = _inputDc;
-    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
     if (_current.lease?.leaseId != leaseId) return;
     final kind = switch (event.kind) {
       BrowserPointerKind.tap => 'tap',
@@ -405,25 +346,20 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       if (event.kind == BrowserPointerKind.scroll) 'dx': event.deltaX,
       if (event.kind == BrowserPointerKind.scroll) 'dy': event.deltaY,
     });
-    await dc.send(RTCDataChannelMessage(payload));
+    _input(leaseId, payload);
   }
 
   @override
   Future<void> sendText(String leaseId, String text) async {
-    final dc = _inputDc;
-    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
     if (_current.lease?.leaseId != leaseId || text.isEmpty) return;
     final payload = jsonEncode({'kind': 'text', 'text': text});
-    await dc.send(RTCDataChannelMessage(payload));
+    _input(leaseId, payload);
   }
 
   @override
   Widget buildVideoSurface(BuildContext context, BrowserMediaSnapshot snapshot) {
-    if (_rendererReady && _hasVideoStream) {
-      return RTCVideoView(
-        _renderer,
-        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-      );
+    if (_texture case final texture?) {
+      return Center(child: AspectRatio(aspectRatio: _remoteWidth / _remoteHeight, child: Texture(textureId: texture)));
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
@@ -448,30 +384,25 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     final sid = _sessionId;
     final tunnel = _tunnel;
     final lease = oldLease ?? _current.lease;
-    final pc = _pc;
-    final dc = _inputDc;
-    final ice = _iceSub;
+    final media = _mediaSub;
     final close = _tunnelCloseSub;
     _tunnel = null;
     _sessionId = null;
+    _mediaSub = null;
     _tunnelCloseSub = null;
-    _iceSub = null;
-    _inputDc = null;
-    _pc = null;
-    _hasVideoStream = false;
-    if (_rendererReady) _renderer.srcObject = null;
+    _texture = null;
+    _rendered = false;
+    _timeout?.cancel();
+    if (sid != null) {
+      _browser.setMethodCallHandler(null);
+      unawaited(_browser.invokeMethod<void>('close', {'id':sid}));
+    }
     if (tunnel != null && !tunnel.isClosed) {
       if (lease != null) unawaited(_release(tunnel, lease.taskId, lease.leaseId));
-      if (sid != null) tunnel.closeRtcSession(sid);
+      if (sid != null) tunnel.sendMedia({'t':'media.close','sessionId':sid});
     }
     await close?.cancel();
-    await ice?.cancel();
-    try {
-      await dc?.close();
-      await pc?.close();
-    } finally {
-      await pc?.dispose();
-    }
+    await media?.cancel();
   }
 
   @override
@@ -479,10 +410,6 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     if (_disposed) return;
     _disposed = true;
     await _closePeerOnly();
-    if (_rendererReady) {
-      await _renderer.dispose();
-      _rendererReady = false;
-    }
     await _snapCtrl.close();
   }
 }

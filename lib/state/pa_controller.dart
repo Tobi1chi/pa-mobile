@@ -395,7 +395,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   /// Active encrypted Noise IK control tunnel when paired via pa-remote.
   RemoteTunnel? get remoteTunnel => _tunnel != null && !_tunnel!.isClosed ? _tunnel : null;
 
-  /// Ensures a live Noise IK tunnel exists for on-demand WebRTC media sessions.
+  /// Ensures a live Noise IK tunnel exists for on-demand Iroh media sessions.
   Future<RemoteTunnel> ensureRemoteTunnel() async {
     final existing = remoteTunnel;
     if (existing != null) return existing;

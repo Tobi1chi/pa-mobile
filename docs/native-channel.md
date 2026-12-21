@@ -1,6 +1,6 @@
 # Flutter ↔ native runtime v1
 
-[Hub](hub.md) adds scoped hubStatus (map), hubEnabled, queueFiles and downloadFile (task id), listFiles (JSON string), fileAction, and filesChanged events. Android also handles extensionGrant and filePolicy. Handoff suspends native ownership and preserves queued files. Unbind removes the pairing. Paths include lan, relay (Worker), iroh-direct and iroh-relay. Media ICE status is independent of these routes.
+[Hub](hub.md) adds scoped hubStatus (map), hubEnabled, queueFiles and downloadFile (task id), listFiles (JSON string), fileAction, and filesChanged events. Android also handles extensionGrant and filePolicy. Handoff suspends native ownership and preserves queued files. Unbind removes the pairing. Paths include lan, relay (Worker), iroh-direct and iroh-relay. Voice datagrams use the Hub route. Video uses a separate MoQ connection to the same peer.
 
 MethodChannel `dev.paopen.pa_mobile/runtime` using StandardMethodCodec. All commands use maps, return null on success, errors via PlatformException. Only pa-remote pairings use native control. Flutter completes QR bootstrap and secure credential migration before bind. Native stores credentials in Keystore/Keychain. No secrets in logs or events.
 
@@ -10,8 +10,8 @@ MethodChannel `dev.paopen.pa_mobile/runtime` using StandardMethodCodec. All comm
 - visibility {scope,foreground:bool}. UI detachment does not stop sync.
 - enqueue {scope,frame:String,local:Map<String,String>} encoded message/action. Persist to existing pa_thread.db items and outbox transactionally before returning. Send if online. Keep local paths under _local only in items.
 - dismiss {scope,key:String} resolve local approval dismissal in existing items.
-- envelope {scope,data:String} JSON pa-remote http.req, rtc.* or auxiliary ws.* on current tunnel. Return error if offline. Native owns /pa-app/ws, Flutter must never open it.
-- native invokes method event with maps {scope,kind,...}. state event {kind:'state',phase:'connecting'|'authenticating'|'online'|'waiting'|'stopped',path:'lan'|'relay',stopReason?:'unauthorized'|'replaced'|'version',lastError?:String,rttMs?:int,attempt?:int,retryAt?:epochMs}. frame event {kind:'frame',data:String} original JSON v1 welcome/status/badge/deliver/approval/approval-state/accepted after commit, add isNew:bool on seq frames. envelope event {kind:'envelope',data:String} decrypted http.res,rtc.*,aux ws.*. Native handles background notifications, Flutter handles foreground presentation. Ignore stale scopes on both sides.
+- envelope {scope,data:String} JSON pa-remote http.req, media.* or auxiliary ws.* on current tunnel. Return error if offline. Native owns /pa-app/ws, Flutter must never open it.
+- native invokes method event with maps {scope,kind,...}. state event {kind:'state',phase:'connecting'|'authenticating'|'online'|'waiting'|'stopped',path:'lan'|'relay'|'iroh-direct'|'iroh-relay',stopReason?:'unauthorized'|'replaced'|'version',lastError?:String,rttMs?:int,attempt?:int,retryAt?:epochMs}. frame event {kind:'frame',data:String} original JSON v1 welcome/status/badge/deliver/approval/approval-state/accepted after commit, add isNew:bool on seq frames. envelope event {kind:'envelope',data:String} decrypted http.res,media.*,aux ws.*. Native handles background notifications, Flutter handles foreground presentation. Ignore stale scopes on both sides.
 
 Reuse v1 DB in lib/store/thread_store.dart, Flutter only writes UI metadata while bound. For idempotent host replay use seq and key, avoid double notifications. On welcome reset lastSeq backwards when host seq behind. Expired/resolved approval actions must be dropped before resend.
 
@@ -20,12 +20,12 @@ Reuse v1 DB in lib/store/thread_store.dart, Flutter only writes UI metadata whil
 第一次升级后打开应用一次，现有安全存储提供配对身份。Android Keystore 保护后台恢复记录，iOS 使用 Keychain。沿用现有配对的 `edge.scope` 和消息数据库路径。Dart 保留扫码、获取首个配对令牌、旧版直连和显式回退的实现。每次已配对启动先读取本地消息，再绑定原生运行时、重读快照。后续通过已提交的帧按业务 ID 增量读取。界面重建或恢复前台时重新读取快照。
 
 - Android 由 PaSyncService 和 NativeSyncWorker 共用 NativeRuntime。WorkManager 周期为 15 分钟，实际启动时间取决于系统。运行时记录调度偏差、工作时长与整机电量计变化，后者包含其他应用的耗电。手动刷新感知数据走 `refreshEdge`。旧 Dart 轮询器在原生模式下不启动。
-- Flutter 的 HTTP 和浏览器媒体信令通过同一加密通道。通话使用 `dev.paopen.pa_mobile/call`，按会话 ID 接收快照、接通、控制和挂断。相机仅在本机预览。浏览器渲染继续使用 flutter_webrtc，失去连接时清除编辑权限和未提交输入。
-- 需要回退时构建 `flutter build apk --debug --dart-define=PA_NATIVE_RUNTIME=false`，用相同签名覆盖安装并打开。启动时 Android 调用 `handoff` 先停止原生通信和周期唤醒，保留授权与队列，iOS 清除原生后台绑定。Dart 随后读取同一数据库并接管。恢复默认构建后重新打开即可迁回。不要选择「解除配对」，它会清理本地数据。
+- Flutter 的 HTTP 和浏览器媒体信令通过同一加密通道。通话使用 `dev.paopen.pa_mobile/call`，按会话 ID 接收快照、接通、控制和挂断。相机仅在本机预览。浏览器由原生 MediaCodec 或 VideoToolbox 解码，在 `dev.paopen.pa_mobile/browser` 注册纹理，失去连接时清除编辑权限和未提交输入。
+- 需要回退时构建 `flutter build apk --debug --dart-define=PA_NATIVE_RUNTIME=false`，用相同签名覆盖安装并打开。启动时 Android 调用 `handoff` 先停止原生通信和周期唤醒，保留授权与队列，iOS 清除原生后台绑定。Dart 随后读取同一数据库并接管消息。语音和浏览器需要原生 Hub。恢复默认构建后重新打开即可迁回。不要选择「解除配对」，它会清理本地数据。
 
 ## 语音接通与诊断
 
-手机拨出与接听共用同一个通话状态机。`hello.ok` 用来恢复任务、字幕和会话标识，主机此时可能仍在启动语音服务。收到 `state.connection=live` 才开始计时，重连沿用首次接通时间。原生接通期限为 25 秒，握手不会取消它。WebRTC 暂时断开有独立的 12 秒恢复窗口，传输恢复后仍需满足语音服务就绪条件。
+手机拨出与接听共用同一个通话状态机。`hello.ok` 用来恢复任务、字幕和会话标识，主机此时可能仍在启动语音服务。收到 `state.connection=live` 才开始计时，重连沿用首次接通时间。原生接通期限为 25 秒，握手不会取消它。Iroh 暂时断开有独立的 12 秒恢复窗口，传输恢复后仍需满足语音服务就绪条件。
 
 主机发送 `notice(level=error)` 后立即结束时，手机在退出通话页后显示该错误。接通前的忙线警告也会保留到失败或首次接通。Android 用 `adb logcat -s PaVoice:I` 查本地阶段、耗时和首个结束原因。常见原因包括 `state_ended`（收到结束状态）、`channel_closed`（控制通道关闭）、`tunnel`（主连接断开）、`audio_focus`（音频被接管）、`local`（本机挂断）。事件顺序只反映手机收到的信号。日志不含票据、字幕、音频或错误正文。
 

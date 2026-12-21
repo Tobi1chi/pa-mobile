@@ -17,6 +17,8 @@ final class HubPeer {
   var failure: (() -> Void)?
   var incoming: ((Data) throws -> Void)?
   var ready: (() throws -> Void)?
+  var media: ((UInt8, Data) -> Void)?
+  private var subscribed = false
   var routeChanged: (() -> Void)?
 
   init(_ pair: PaBinding, queue: DispatchQueue) throws {
@@ -37,7 +39,7 @@ final class HubPeer {
         while true {
           let header = try Self.read(file, 5)
           let n = header.dropFirst().reduce(0) { $0 << 8 | Int($1) }
-          guard n <= 32768 else { throw PaFailure.invalid }
+          guard n <= (header[0] == 6 ? 2_097_152 : 32768) else { throw PaFailure.invalid }
           let data = try Self.read(file, n)
           guard let self else { return }
           self.post { try $0.packet(header[0], data) }
@@ -72,6 +74,9 @@ final class HubPeer {
       let first = path == "offline"
       path = tag == 2 ? "iroh-direct" : "iroh-relay"
       if first { try put(0, noise.initiate(deviceID: device)) } else { routeChanged?() }
+    case 6, 8:
+      if tag == 6 && bytes.isEmpty { subscribed = false }
+      if established { media?(tag, bytes) }
     case 0:
       if established {
         try incoming?(noise.decrypt(bytes))
@@ -95,6 +100,13 @@ final class HubPeer {
     }
   }
 
+  func capture(_ pcm: Data) { try? put(8, pcm) }
+  func subscribe() throws {
+    if !subscribed {
+      try put(6, Data())
+      subscribed = true
+    }
+  }
   func send(_ clear: Data) throws { try put(0, noise.encrypt(clear)) }
   func receive(_ env: PaMap) throws {
     if env["t"] as? String == "hub.iroh.addr" {

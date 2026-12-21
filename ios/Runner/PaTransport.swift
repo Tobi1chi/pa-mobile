@@ -120,12 +120,16 @@ final class PaTransport {
   private var onIroh = false
   private var resuming = false
   private var handshaking = false
-  private var ice: PaMap = [:]
+  private var media: PaMap = [:]
+  var mediaPath: ((Bool) -> Void)?
+  var mediaPacket: ((UInt8,Data) -> Void)?
+  private var watching: String?
+  func capture(_ bytes:Data) { if onIroh { peer?.capture(bytes) } }
   private var hubEnabled: Bool { UserDefaults.standard.object(forKey:"pa.hub") as? Bool ?? true }
   func status(_ diagnose: Bool) throws -> PaMap {
     if diagnose && hub.enabled && online && !resuming { try write(["t":"hub.status"]) }
     return ["hub":hub.enabled && online && !resuming,"enabled":hubEnabled,"path":online && !resuming ? hub.path : "offline",
-      "epoch":hub.epoch,"ice":ice,"rx":Int(hub.rx),"tx":Int(hub.tx),"bytes":hub.counters,
+      "epoch":hub.epoch,"media":media,"rx":Int(hub.rx),"tx":Int(hub.tx),"bytes":hub.counters,
       "reason":onIroh ? (hub.path == "iroh-direct" ? "Iroh 直连就绪" : "Iroh 中继就绪") : hub.epoch > 1 ? "已恢复连接" : "初始连接"]
   }
   func setHub(_ value: Bool) {
@@ -286,7 +290,9 @@ final class PaTransport {
     onIroh = false
     resuming = false
     hub = HubWire()
-    ice = [:]
+    mediaPath?(false)
+    watching = nil
+    media = [:]
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
     session?.invalidateAndCancel()
@@ -298,6 +304,12 @@ final class PaTransport {
   }
 
   private func fail(code: Int? = nil) {
+    if code == nil, resuming, !relay, network, binding.remote.relayAvailable {
+      socket?.cancel(with: .goingAway, reason: nil)
+      session?.invalidateAndCancel()
+      connect(relay:true)
+      return
+    }
     let fallback = phase != "online" && !relay && binding.remote.relayAvailable
     close()
     if let code, let reason = [4401: "unauthorized", 4409: "replaced", 4426: "version"][code] {
@@ -342,13 +354,14 @@ final class PaTransport {
   }
 
   private func probeIroh() {
-    guard online, relay, hub.enabled, !onIroh, peer == nil, let p = try? HubPeer(binding,queue:queue) else {return}
+    guard online, hub.enabled, !onIroh, peer == nil, let p = try? HubPeer(binding,queue:queue) else {return}
     peer = p
     p.signal = { [weak self] env in try self?.write(env) }
     p.ready = { [weak self,weak p] in
       guard let self, let p, self.peer === p else {return}
       try p.send(self.hub.attach())
     }
+    p.media = mediaPacket
     p.incoming = { [weak self] bytes in try self?.packet(bytes,iroh:true) }
     p.failure = { [weak self,weak p] in
       guard let self, let p, self.peer === p else {return}
@@ -356,9 +369,10 @@ final class PaTransport {
       p.close()
       if self.onIroh {
         self.onIroh = false
+        self.mediaPath?(false)
         self.resuming = true
         self.files.disconnect()
-        self.connect(relay:true)
+        self.connect(relay:self.relay)
       } else {
         try? self.push(self.hub.attach("hub.recover"))
         self.queue.asyncAfter(deadline:.now()+15) { [weak self] in self?.probeIroh() }
@@ -442,7 +456,9 @@ final class PaTransport {
       onIroh = iroh
       resuming = false
       try hub.ready(envelope,path:iroh ? (peer?.path ?? "offline") : relay ? "relay" : "lan",sender:push)
+      mediaPath?(iroh)
       if iroh {
+        if watching != nil {try peer?.subscribe()}
         let old = socket
         socket = nil
         old?.cancel(with:.goingAway, reason:nil)
@@ -459,8 +475,14 @@ final class PaTransport {
     }
     if kind == "hub.reset" {fail();return}
     if kind == "hub.skip" {return}
-    if kind == "hub.status" {ice=envelope["headers"] as? PaMap ?? [:];return}
+    if kind == "hub.status" {media=envelope["headers"] as? PaMap ?? [:];return}
     let id = (envelope["sessionId"] ?? envelope["id"]) as? String ?? ""
+    if kind == "media.probe" {try write(["t":"media.pong","id":id]); return}
+    if kind == "media.opened", envelope["kind"] as? String == "browser" {
+      watching = id
+      if onIroh {try peer?.subscribe()}
+    }
+    if kind == "media.close", id == watching {watching = nil}
     if id.hasPrefix("hub-") && kind.hasPrefix("hub.iroh.") {
       if let peer, peer.id == id {try peer.receive(envelope)}
       return

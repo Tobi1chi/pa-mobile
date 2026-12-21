@@ -73,7 +73,6 @@ flutter {
 }
 
 dependencies {
-    implementation("io.github.webrtc-sdk:android:150.7871.09")
     implementation(project(":sense-runtime"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")

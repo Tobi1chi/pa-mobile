@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
@@ -36,7 +36,7 @@ class NativeCalls {
   }
 }
 
-/// View adapter only. Native WebRTC owns the microphone, peer, ICE and call
+/// View adapter only. The native Iroh runtime owns the microphone and call
 /// lifetime. Removing the view stops camera preview but never hangs up.
 class NativeCallPort implements CallMediaPort {
   NativeCallPort(NativeCalls calls, this._ticket, {Map<Object?, Object?>? restored})
@@ -57,8 +57,7 @@ class NativeCallPort implements CallMediaPort {
   CallMediaSnapshot _snapshot = const CallMediaSnapshot(phase: CallPhase.connecting);
   bool _disposed = false;
   bool _openingCamera = false;
-  MediaStream? _camera;
-  RTCVideoRenderer? _preview;
+  CameraController? _camera;
 
   @override
   Stream<CallMediaSnapshot> get snapshots => _snapshots.stream;
@@ -162,17 +161,12 @@ class NativeCallPort implements CallMediaPort {
     if (_openingCamera || _camera != null || _disposed) return;
     _openingCamera = true;
     try {
-      final camera = await navigator.mediaDevices.getUserMedia({
-        'audio': false,
-        'video': {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24},
-      });
+      final cameras = await availableCameras();
+      final camera = CameraController(cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.front,
+          orElse: () => cameras.first), ResolutionPreset.medium, enableAudio: false);
       _camera = camera;
+      await camera.initialize();
       if (_disposed || current.phase == CallPhase.ended) return;
-      final preview = RTCVideoRenderer();
-      await preview.initialize();
-      _preview = preview;
-      if (_disposed || current.phase == CallPhase.ended) return;
-      preview.srcObject = camera;
       _emit(current.copyWith(videoEnabled: true));
     } catch (_) {
       _emit(current.copyWith(videoEnabled: false, notice: '摄像头暂不可用'));
@@ -184,17 +178,8 @@ class NativeCallPort implements CallMediaPort {
 
   Future<void> _closeCamera() async {
     final camera = _camera;
-    final preview = _preview;
     _camera = null;
-    _preview = null;
-    preview?.srcObject = null;
-    if (camera != null) {
-      for (final track in camera.getTracks()) {
-        await track.stop();
-      }
-      await camera.dispose();
-    }
-    await preview?.dispose();
+    await camera?.dispose();
   }
 
   @override
@@ -204,7 +189,7 @@ class NativeCallPort implements CallMediaPort {
       ));
   @override
   Widget buildLocalVideo(BuildContext context, CallMediaSnapshot snapshot) =>
-      _preview == null ? const SizedBox.shrink() : RTCVideoView(_preview!, mirror: true);
+      _camera?.value.isInitialized != true ? const SizedBox.shrink() : CameraPreview(_camera!);
 
   @override
   Future<void> dispose() async {

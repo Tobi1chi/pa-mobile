@@ -6,7 +6,6 @@ import '../media/browser_media.dart';
 import '../media/call_media.dart';
 import '../media/native_call_port.dart';
 import '../media/pa_remote_browser_port.dart';
-import '../media/pa_remote_call_port.dart';
 import '../state/credentials.dart';
 import '../state/pa_controller.dart';
 import 'approval_sheet.dart';
@@ -163,14 +162,7 @@ class _PaAppState extends State<PaApp> {
   CallMediaPort? _createCallPort() {
     if (widget.callPortFactory != null) return widget.callPortFactory!();
     if (_calls case final calls?) return NativeCallPort(calls, widget.controller.callTicket);
-    final p = widget.controller.pairing;
-    if (p?.remote != null) {
-      return PaRemoteCallMediaPort(
-        tunnelProvider: widget.controller.ensureRemoteTunnel,
-        ticketProvider: widget.controller.callTicket,
-        deviceId: p!.device.id,
-      );
-    }
+
     return null;
   }
 

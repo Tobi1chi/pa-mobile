@@ -59,8 +59,10 @@ final class HubWire {
     }
     guard data.count <= 8 << 20, size + data.count <= 12 << 20 else { throw PaFailure.invalid }
     tx += 1
-    pending.append((tx, data))
-    size += data.count
+    // A stale gesture must never run after a lease or path transition.
+    let saved = env["t"] as? String == "media.input" ? Data(#"{"t":"hub.skip"}"#.utf8) : data
+    pending.append((tx, saved))
+    size += saved.count
     if !paused {
       try emit(tx, data, sender)
       counters[path + ".tx", default: 0] += data.count

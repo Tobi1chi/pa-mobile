@@ -1,7 +1,7 @@
 // Transport-agnostic contract and independent session controller for native
 // voice & video calls (replaces AndroidVoiceCall WebView + voice_runtime.js).
 //
-// Designed for pa-remote WebRTC (Opus AudioTrack + optional VideoTrack) with
+// Designed for pa-remote Iroh (Opus datagrams and local camera preview) with
 // decoupled lifecycle so minimizing the call never drops the media session,
 // and an isolated ValueNotifier<double> for 60fps orb animation without
 // rebuilding captions or controls.
@@ -86,7 +86,7 @@ class CallMediaSnapshot {
       );
 }
 
-/// Port implemented by pa-remote WebRTC voice/video adapter (or demo/fake).
+/// Port implemented by pa-remote Iroh voice/video adapter (or demo/fake).
 abstract class CallMediaPort {
   Stream<CallMediaSnapshot> get snapshots;
   Stream<double> get audioLevels;
@@ -239,7 +239,7 @@ class DemoCallMediaPort implements CallMediaPort {
     _emit(CallMediaSnapshot(
       phase: CallPhase.connecting,
       videoEnabled: withVideo,
-      notice: '正在建立 WebRTC Opus 低延迟通道…',
+      notice: '正在建立 Iroh Opus 低延迟通道…',
     ));
     if (connectDelay > Duration.zero) {
       await Future<void>.delayed(connectDelay);

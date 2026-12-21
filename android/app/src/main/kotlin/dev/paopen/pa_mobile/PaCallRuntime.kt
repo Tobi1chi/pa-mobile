@@ -5,7 +5,11 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
+import android.media.*
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import kotlin.concurrent.thread
+import java.util.concurrent.ArrayBlockingQueue
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -13,10 +17,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
-import org.json.JSONArray
 import org.json.JSONObject
-import org.webrtc.*
-import java.nio.ByteBuffer
 
 /** One native voice peer per paired control channel. Activity detachment only removes its view. */
 object PaCallRuntime {
@@ -25,10 +26,14 @@ object PaCallRuntime {
     private lateinit var channel: MethodChannel
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var call: VoicePeer? = null
-    internal val factory by lazy {
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
-        PeerConnectionFactory.builder().createPeerConnectionFactory()
+    var capture: ((ByteArray) -> Unit)? = null
+    @Volatile private var ready = false
+
+    fun transport(active: Boolean) {
+        ready = active
+        main.post { call?.path(active) }
     }
+    fun play(bytes: ByteArray) = call?.pcm?.play(bytes)
 
     fun prepare(context: Context) { app = context.applicationContext }
     fun register(context: Context, messenger: BinaryMessenger) {
@@ -72,10 +77,9 @@ object PaCallRuntime {
         val peer = call ?: return false
         if (envelope.optString("sessionId") != peer.id && envelope.optString("id") != peer.id) return false
         when (envelope.optString("t")) {
-            "rtc.ice_servers" -> peer.offer(envelope.optJSONArray("iceServers") ?: JSONArray())
-            "rtc.answer" -> peer.answer(envelope.getString("sdp"))
-            "rtc.ice" -> peer.ice(IceCandidate(envelope.optString("sdpMid"), envelope.optInt("sdpMLineIndex"), envelope.getString("candidate")))
-            "rtc.close" -> peer.end(reason = "rtc_close", signal = false)
+            "media.opened" -> peer.opened()
+            "media.event" -> peer.message(envelope.getString("data"))
+            "media.close" -> peer.end(reason = "channel_closed", signal = false)
             else -> return false
         }
         return true
@@ -97,7 +101,7 @@ object PaCallRuntime {
     }
 
     @Suppress("DEPRECATION")
-    private class VoicePeer(val id: String, private val ticket: String) : PeerConnection.Observer, DataChannel.Observer {
+    private class VoicePeer(val id: String, private val ticket: String) {
         private var phase = "connecting"
         private var muted = false
         private var speaker = true
@@ -109,18 +113,14 @@ object PaCallRuntime {
         private fun log(event: String) {
             Log.i("PaVoice", "$event phase=$phase elapsedMs=${SystemClock.elapsedRealtime() - began}")
         }
-        private var pc: PeerConnection? = null
-        private var data: DataChannel? = null
-        private var source: AudioSource? = null
-        private var track: AudioTrack? = null
+        val pcm = CallAudio(id) { post { end("通话音频不可用") } }
+        private var requested = false
         private val controls = linkedMapOf<String, String>()
-        private val pending = mutableListOf<IceCandidate>()
-        private var answered = false
         private val audio = app.getSystemService(AudioManager::class.java)
         private val oldMode = audio.mode
         private val oldSpeaker = audio.isSpeakerphoneOn
         private val timeout = Runnable { end("语音连接超时", reason = "join_timeout") }
-        private val reconnectTimeout = Runnable { end("通话重连超时", reason = "rtc_timeout") }
+        private val reconnectTimeout = Runnable { end("通话重连超时", reason = "media_timeout") }
         private val focus = AudioManager.OnAudioFocusChangeListener { change ->
             if (change == AudioManager.AUDIOFOCUS_LOSS) post { end("音频已被其他应用接管", reason = "audio_focus") }
         }
@@ -131,94 +131,35 @@ object PaCallRuntime {
             "startedAt" to connectedAt, "controls" to controls.values.toList(), "notice" to notice,
         )
         private fun emit(notice: String? = null) { channel.invokeMethod("state", snapshot(notice)) }
-        fun level(result: MethodChannel.Result) {
-            val peer = pc ?: return result.success(0.0)
-            peer.getStats { report ->
-                val peak = report.statsMap.values.maxOfOrNull {
-                    (it.members["audioLevel"] as? Number)?.toDouble() ?: 0.0
-                }
-                main.post { result.success(peak ?: 0.0) }
-            }
-        }
+        fun level(result: MethodChannel.Result) = result.success(pcm.peak)
         fun start() {
             log("start")
             emit()
             main.postDelayed(timeout, 25000)
-            send?.invoke(JSONObject().put("t", "rtc.ice_servers").put("id", id))
+            path(ready)
         }
-
-        fun offer(raw: JSONArray) {
-            if (pc != null) return
-            val servers = mutableListOf<PeerConnection.IceServer>()
-            for (i in 0 until raw.length()) {
-                val server = raw.getJSONObject(i)
-                val urls = server.optJSONArray("urls") ?: server.optJSONArray("URLs")
-                val list = if (urls != null) List(urls.length()) { urls.getString(it) }
-                    else listOf(server.optString("urls", server.optString("URLs"))).filter(String::isNotEmpty)
-                if (list.isNotEmpty()) servers.add(PeerConnection.IceServer.builder(list)
-                    .setUsername(server.optString("username", server.optString("Username")))
-                    .setPassword(server.optString("credential", server.optString("Credential"))).createIceServer())
+        fun path(active: Boolean) {
+            if (!requested) {
+                if (!active) return
+                requested = true
+                send?.invoke(edgeJson("t" to "media.open", "kind" to "voice", "sessionId" to id, "voiceTicket" to ticket))
+                return
             }
-            if (servers.isEmpty()) servers.add(PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer())
+            if (disconnected == !active) return
+            disconnected = !active
+            main.removeCallbacks(reconnectTimeout)
+            if (!active) main.postDelayed(reconnectTimeout, 12000)
+            updatePhase()
+        }
+        fun opened() {
             if (audio.requestAudioFocus(focus, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return end("无法获取通话音频")
             audio.mode = AudioManager.MODE_IN_COMMUNICATION
             audio.isSpeakerphoneOn = speaker
-            val peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(servers).also {
-                it.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            }, this) ?: return end("无法创建语音连接")
-            pc = peer
-            val mic = factory.createAudioSource(MediaConstraints())
-            source = mic
-            track = factory.createAudioTrack("mic", mic).also {
-                it.setEnabled(!muted)
-                peer.addTrack(it, listOf("voice"))
-            }
-            data = peer.createDataChannel("pa-voice-ctrl", DataChannel.Init()).also { it.registerObserver(this) }
-            peer.createOffer(Sdp(), MediaConstraints())
-        }
-
-        private inner class Sdp(val done: () -> Unit = {}) : SdpObserver {
-            override fun onCreateSuccess(sdp: SessionDescription) = post {
-                pc?.setLocalDescription(Sdp {
-                    send?.invoke(JSONObject().put("t", "rtc.offer").put("sessionId", id)
-                        .put("kind", "voice").put("sdp", sdp.description).put("voiceTicket", ticket))
-                }, sdp)
-            }
-            override fun onSetSuccess() = post(done)
-            override fun onCreateFailure(reason: String) = post { end("语音协商失败") }
-            override fun onSetFailure(reason: String) = post { end("语音协商失败") }
-        }
-
-        fun answer(sdp: String) {
-            pc?.setRemoteDescription(Sdp {
-                answered = true
-                pending.forEach { pc?.addIceCandidate(it) }
-                pending.clear()
-            }, SessionDescription(SessionDescription.Type.ANSWER, sdp))
-        }
-        fun ice(candidate: IceCandidate) {
-            if (answered) pc?.addIceCandidate(candidate) else pending.add(candidate)
-        }
-        override fun onIceCandidate(c: IceCandidate) = post {
-            send?.invoke(JSONObject().put("t", "rtc.ice").put("sessionId", id)
-                .put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex))
-        }
-        override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = post {
-            when (state) {
-                PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                    disconnected = true
-                    main.postDelayed(reconnectTimeout, 12000)
-                    updatePhase()
-                }
-                PeerConnection.PeerConnectionState.CONNECTED -> {
-                    disconnected = false
-                    main.removeCallbacks(reconnectTimeout)
-                    updatePhase()
-                }
-                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED ->
-                    end("通话连接已断开", reason = "rtc_failed")
-                else -> Unit
+            try {
+                pcm.start()
+            } catch (_: RuntimeException) {
+                end("无法打开通话音频")
             }
         }
         // hello.ok attaches the peer. The provider may still fail before state.live.
@@ -242,7 +183,7 @@ object PaCallRuntime {
             when (obj.optString("type")) {
                 "mute" -> {
                     muted = obj.getBoolean("muted")
-                    track?.setEnabled(!muted)
+                    pcm.muted = muted
                     emit()
                 }
                 "speaker" -> {
@@ -251,59 +192,41 @@ object PaCallRuntime {
                     return emit()
                 }
             }
-            data?.takeIf { it.state() == DataChannel.State.OPEN }?.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false))
+            if (requested) send?.invoke(edgeJson("t" to "media.control", "sessionId" to id, "data" to text))
         }
-        override fun onMessage(buffer: DataChannel.Buffer) {
-            if (buffer.binary) return
-            val text = Charsets.UTF_8.decode(buffer.data).toString()
-            post {
-                val obj = JSONObject(text)
-                val key = when (val kind = obj.optString("type")) {
-                    "state" -> {
-                        val next = obj.optString("connection")
-                        if (next == "ended") return@post end(reason = "state_ended")
-                        if (next == "live" && voiceState != next) {
-                            errorNotice = null
-                            controls.remove("notice")
-                        }
-                        if (next.isNotEmpty()) voiceState = next
-                        kind
+        fun message(text: String) {
+            val obj = JSONObject(text)
+            val key = when (val kind = obj.optString("type")) {
+                "state" -> {
+                    val next = obj.optString("connection")
+                    if (next == "ended") return end(reason = "state_ended")
+                    if (next == "live" && voiceState != next) {
+                        errorNotice = null
+                        controls.remove("notice")
                     }
-                    "welcome", "hello.ok" -> {
-                        log("hello")
-                        "welcome"
-                    }
-                    "caption", "transcript" -> "caption:" + obj.optString("role")
-                    "task" -> "task:" + obj.optJSONObject("task")?.optString("id")
-                    "notice" -> {
-                        val level = obj.optString("level")
-                        if (level == "error" || (level == "warn" && connectedAt == null && errorNotice == null)) {
-                            errorNotice = obj.optString("text").ifBlank { null }
-                            log("voice_$level")
-                        }
-                        kind
-                    }
-                    else -> return@post
+                    if (next.isNotEmpty()) voiceState = next
+                    kind
                 }
-                controls.remove(key)
-                controls[key] = text
-                if (key == "state") updatePhase() else emit()
+                "welcome", "hello.ok" -> {
+                    log("hello")
+                    "welcome"
+                }
+                "caption", "transcript" -> "caption:" + obj.optString("role")
+                "task" -> "task:" + obj.optJSONObject("task")?.optString("id")
+                "notice" -> {
+                    val level = obj.optString("level")
+                    if (level == "error" || (level == "warn" && connectedAt == null && errorNotice == null)) {
+                        errorNotice = obj.optString("text").ifBlank { null }
+                        log("voice_$level")
+                    }
+                    kind
+                }
+                else -> return
             }
+            controls.remove(key)
+            controls[key] = text
+            if (key == "state") updatePhase() else emit()
         }
-        override fun onStateChange() {
-            if (data?.state() == DataChannel.State.CLOSED) post { end(reason = "channel_closed") }
-        }
-        override fun onBufferedAmountChange(previous: Long) {}
-        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
-        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
-        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
-        override fun onAddStream(stream: MediaStream) {}
-        override fun onRemoveStream(stream: MediaStream) {}
-        override fun onDataChannel(channel: DataChannel) {}
-        override fun onRenegotiationNeeded() {}
-
         fun end(notice: String? = null, reason: String = "setup", signal: Boolean = true) {
             if (call !== this) return
             call = null
@@ -319,13 +242,7 @@ object PaCallRuntime {
             }
             main.removeCallbacks(timeout)
             main.removeCallbacks(reconnectTimeout)
-            track?.setEnabled(false)
-            data?.unregisterObserver()
-            data?.close()
-            data?.dispose()
-            pc?.dispose()
-            track?.dispose()
-            source?.dispose()
+            pcm.close()
             audio.isSpeakerphoneOn = oldSpeaker
             audio.mode = oldMode
             audio.abandonAudioFocus(focus)
@@ -333,7 +250,100 @@ object PaCallRuntime {
             phase = "ended"
             controls.clear()
             emit(message)
-            if (signal) send?.invoke(JSONObject().put("t", "rtc.close").put("sessionId", id))
+            if (signal && requested) send?.invoke(JSONObject().put("t", "media.close").put("sessionId", id))
+        }
+    }
+}
+
+/** The shared Rust engine encodes each 20 ms mono PCM frame into a single Opus datagram. */
+private class CallAudio(id: String, val failed: () -> Unit) {
+    private val prefix = id.toByteArray().let { byteArrayOf(it.size.toByte()) + it }
+    @Volatile var muted = false
+    @Volatile var peak = 0.0
+    @Volatile private var running = false
+    private val queue = ArrayBlockingQueue<ByteArray>(6)
+    private var input: AudioRecord? = null
+    private var output: AudioTrack? = null
+    private var echo: AcousticEchoCanceler? = null
+    private var noise: NoiseSuppressor? = null
+    private var player: Thread? = null
+    private var recorder: Thread? = null
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun start() {
+        val mono = AudioFormat.CHANNEL_IN_MONO
+        val pcm = AudioFormat.ENCODING_PCM_16BIT
+        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 48000, mono, pcm,
+            maxOf(7680, AudioRecord.getMinBufferSize(48000, mono, pcm)))
+        input = mic
+        if (AcousticEchoCanceler.isAvailable()) echo = AcousticEchoCanceler.create(mic.audioSessionId)?.apply { enabled = true }
+        if (NoiseSuppressor.isAvailable()) noise = NoiseSuppressor.create(mic.audioSessionId)?.apply { enabled = true }
+        val speaker = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(48000).setEncoding(pcm).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setBufferSizeInBytes(maxOf(5760, AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_MONO, pcm))).build()
+        output = speaker
+        mic.startRecording()
+        check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        running = true
+        recorder = thread(name = "pa-voice-capture") {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            while (running) {
+                val frame = prefix.copyOf(prefix.size + 1920)
+                if (mic.read(frame, prefix.size, 1920, AudioRecord.READ_BLOCKING) != 1920) {
+                    if (running) failed()
+                    break
+                }
+                if (muted || !running) { peak = 0.0; continue }
+                var max = 0
+                for (i in prefix.size+1 until frame.size step 2) max = maxOf(max, kotlin.math.abs(frame[i].toInt()))
+                peak = max / 128.0
+                PaCallRuntime.capture?.invoke(frame)
+            }
+        }
+        player = thread(name = "pa-voice-play") {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            // Prime the sink with two packets instead of playing an empty
+            // buffer throughout the remote handshake.
+            var primed = 0
+            while (running) {
+                val frame = try { queue.take() } catch (_: InterruptedException) { break }
+                var offset = prefix.size
+                while (offset < frame.size && running) {
+                    val written = speaker.write(frame, offset, minOf(1920, frame.size - offset), AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) {
+                        if (running) failed()
+                        return@thread
+                    }
+                    offset += written
+                    if (primed < 3840) {
+                        primed += written
+                        if (primed >= 3840 && running) speaker.play()
+                    }
+                }
+            }
+        }
+        Log.i("PaVoice", "opus started aec=${echo?.enabled} ns=${noise?.enabled}")
+    }
+
+    fun play(frame: ByteArray) {
+        if (!running || frame.size <= prefix.size || prefix.indices.any { prefix[it] != frame[it] }) return
+        if (!queue.offer(frame)) { queue.poll(); queue.offer(frame) }
+    }
+
+    fun close() {
+        running = false
+        player?.interrupt()
+        input?.takeIf { it.recordingState == AudioRecord.RECORDSTATE_RECORDING }?.stop()
+        output?.takeIf { it.playState == AudioTrack.PLAYSTATE_PLAYING }?.stop()
+        thread(name = "pa-voice-close") {
+            recorder?.join()
+            player?.join()
+            echo?.release()
+            noise?.release()
+            input?.release()
+            output?.release()
         }
     }
 }

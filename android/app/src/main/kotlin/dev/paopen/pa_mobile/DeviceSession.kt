@@ -16,7 +16,7 @@ internal class DeviceSession(
     private val opened:()->Unit, private val received:(JSONObject)->Unit,
     private val failed:(String,Int?)->Unit, private val changed:()->Unit,
     private val suspended:()->Unit,
-    private val enabled:Boolean, private val forceDirect:Boolean
+    private val enabled:Boolean
 ) {
     private var socket:NativeTunnel? = null
     private var peer:HubPeer? = null
@@ -37,7 +37,7 @@ internal class DeviceSession(
     private val bytes = mutableMapOf<String,Long>()
     val path get() = if (resume) "offline" else if (onIroh) peer?.path ?: "offline" else if (relay) "relay" else "lan"
     val v2 get() = token.isNotEmpty()
-    fun stats() = mapOf("ice" to media,"reason" to reason,"rx" to rx,"tx" to tx,"path" to path,"epoch" to epoch,"pendingBytes" to pending,"bytes" to bytes.toMap(),"hub" to v2)
+    fun stats() = mapOf("media" to media,"reason" to reason,"rx" to rx,"tx" to tx,"path" to path,"epoch" to epoch,"pendingBytes" to pending,"bytes" to bytes.toMap(),"hub" to v2)
     fun start() = dial(relay)
 
     private fun dial(useRelay:Boolean) {
@@ -46,7 +46,11 @@ internal class DeviceSession(
             if (resume) ws.send(attach()) else opened()
         },{ packet(it,false) },{ cause,code ->
             if (socket===ws && !closed) {
-                if(v2 && !resume && cause in setOf("socket_error","socket_close","socket_timeout") && code !in listOf(4401,4409)) {
+                if (resume && !relay && pair.getJSONObject("remote").has("relay") && code !in listOf(4401,4409)) {
+                    ws.cancel()
+                    relay=true
+                    dial(true)
+                } else if(v2 && !resume && cause in setOf("socket_error","socket_close","socket_timeout") && code !in listOf(4401,4409)) {
                     ws.cancel()
                     socket=null
                     peer?.close()
@@ -70,8 +74,11 @@ internal class DeviceSession(
     }
     private fun attach() = edgeJson("t" to "hub.attach","id" to token,"epoch" to epoch,"ack" to rx).toString().toByteArray()
 
+    private var watching: String? = null
+    fun capture(frame: ByteArray) { if (onIroh) peer?.capture(frame) }
+
     private fun upgrade() {
-        if (closed || onIroh || resume || peer!=null || !(relay || forceDirect)) return
+        if (closed || onIroh || resume || peer!=null) return
         val id="hub-"+UUID.randomUUID()
         val p=HubPeer(id,pair,serial,{ if (!closed) send(it) },{ peer?.send(attach()) },
             {packet(it,true)}, {
@@ -92,6 +99,7 @@ internal class DeviceSession(
         p.close()
         if (onIroh) {
             onIroh=false
+            PaCallRuntime.transport(false)
             resume=true
             suspended()
             Log.i("PaHub","Iroh lost, resuming socket")
@@ -109,7 +117,7 @@ internal class DeviceSession(
 
     private fun count(env:JSONObject,direction:String,n:Int){
         val kind=when{
-            env.optString("t").startsWith("rtc.") || env.optString("t").startsWith("hub.") -> "control"
+            env.optString("t").startsWith("media.") || env.optString("t").startsWith("hub.") -> "control"
             env.optString("id").startsWith("file-") || env.optString("path").contains("/files") -> "bulk"
             env.optString("id").startsWith("edge-") -> "events"
             else -> "interactive"
@@ -148,7 +156,7 @@ internal class DeviceSession(
         pending+=data.size
         unacked[++tx]=data
         val id=env.optString("id")
-        if(id.startsWith("file-") || id.startsWith("ext-"))transientRequests.add(tx)
+        if(id.startsWith("file-") || id.startsWith("ext-") || env.optString("t")=="media.input")transientRequests.add(tx)
         if (!resume) {
             count(env,"tx",data.size)
             try {emit(tx,data,id.startsWith("file-local-") || id.startsWith("ext-local-"))} catch (e:Exception) {
@@ -184,7 +192,9 @@ internal class DeviceSession(
                     resume=false
                     partial.reset()
                     confirm(env.optLong("ack"))
+                    PaCallRuntime.transport(onIroh)
                     if(onIroh) {
+                        if (watching != null) peer?.subscribe()
                         attempt=0
                         socket?.cancel()
                         socket=null
@@ -225,7 +235,15 @@ internal class DeviceSession(
         if(i>=0)env.put("bodyB64",Base64.encodeToString(data,i+1,data.size-i-1,Base64.NO_WRAP))
         count(env,"rx",data.size)
         try {emit(0,byteArrayOf())} catch(e:Exception){rx--;throw e}
-        if(env.optString("t")=="hub.skip")return
+        when (env.optString("t")) {
+            "hub.skip" -> return
+            "media.probe" -> return send(edgeJson("t" to "media.pong", "id" to env.getString("id")))
+            "media.opened" -> if (env.optString("kind") == "browser") {
+                watching = env.getString("sessionId")
+                if (onIroh) peer?.subscribe()
+            }
+            "media.close" -> if (env.optString("sessionId") == watching) watching = null
+        }
         if(env.optString("t")=="hub.status"){
             val entries=env.optJSONObject("headers")
             media=entries?.keys()?.asSequence()?.associateWith{entries.getString(it)}?:emptyMap()
@@ -240,6 +258,7 @@ internal class DeviceSession(
     fun cancel(){
         if (closed)return
         closed=true
+        PaCallRuntime.transport(false)
         if (v2 && !resume)runCatching{send(edgeJson("t" to "hub.end"))}
         peer?.close()
         peer=null

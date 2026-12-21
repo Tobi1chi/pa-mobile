@@ -2,7 +2,6 @@ import AVFoundation
 import CallKit
 import Foundation
 import PushKit
-import WebRTC
 
 /// Push carries an opaque call reference only. The paired tunnel exchanges
 /// the user's answer for a one-use ticket. No ticket is accepted from a push.
@@ -135,7 +134,7 @@ final class PaIncomingCalls: NSObject, CXProviderDelegate, PKPushRegistryDelegat
         if self?.ring?.uuid == ring.uuid { self?.ended(.failed) }
         return
       }
-      self.media.start(ticket: ticket)
+      self.media.start(ticket: ticket, callKit: true)
       action.fulfill()
     }
   }
@@ -161,11 +160,11 @@ final class PaIncomingCalls: NSObject, CXProviderDelegate, PKPushRegistryDelegat
   }
 
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-    RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
+    media.activate(true)
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
-    RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
+    media.activate(false)
   }
 
   func providerDidReset(_ provider: CXProvider) {

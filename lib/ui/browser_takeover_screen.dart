@@ -3,7 +3,7 @@
 //
 // Highlights:
 // - Shares one video surface across read-only / waiting / takeover / landscape
-//   transitions so the WebRTC stream never drops on mode switch.
+//   transitions so the MoQ stream never drops on mode switch.
 // - InteractiveViewer pinch-to-zoom + pan with a lightweight CustomPainter
 //   minimap isolated inside a RepaintBoundary.
 // - Pointer gesture capture & text/SMS input are mounted ONLY while GT-04
@@ -358,12 +358,14 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
     bool canWrite, {
     required bool expandHeight,
   }) {
-    final aspect = snap.activeTask?.viewportAspectRatio ?? (1440 / 900);
+    final aspect = snap.videoAspectRatio ?? snap.activeTask?.viewportAspectRatio ?? (1440 / 900);
     final viewport = ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final size = Size(constraints.maxWidth, constraints.maxHeight);
+          final outer = constraints.biggest;
+          final size = applyBoxFit(BoxFit.contain, Size(aspect, 1), outer).destination;
+          final rect = Alignment.center.inscribe(size, Offset.zero & outer);
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -378,7 +380,8 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
                   children: [
                     RepaintBoundary(child: _controller.buildVideoSurface(context)),
                     if (canWrite)
-                      Positioned.fill(
+                      Positioned.fromRect(
+                        rect: rect,
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           onTapUp: (d) => unawaited(_handleSurfaceTap(d, size)),
@@ -387,8 +390,8 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
                       ),
                     if (_lastTapNormalized != null && canWrite)
                       Positioned(
-                        left: (_lastTapNormalized!.dx * size.width) - 14,
-                        top: (_lastTapNormalized!.dy * size.height) - 14,
+                        left: rect.left + (_lastTapNormalized!.dx * size.width) - 14,
+                        top: rect.top + (_lastTapNormalized!.dy * size.height) - 14,
                         child: IgnorePointer(
                           child: Container(
                             width: 28,

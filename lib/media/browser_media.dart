@@ -108,6 +108,7 @@ class BrowserMediaSnapshot {
     this.error,
     this.fps,
     this.bitrateKbps,
+    this.videoAspectRatio,
   });
 
   final BrowserControlMode mode;
@@ -117,6 +118,7 @@ class BrowserMediaSnapshot {
   final String? error;
   final int? fps;
   final int? bitrateKbps;
+  final double? videoAspectRatio;
 
   BrowserTaskInfo? get activeTask {
     if (tasks.isEmpty) return null;
@@ -134,6 +136,7 @@ class BrowserMediaSnapshot {
     bool clearError = false,
     int? fps,
     int? bitrateKbps,
+    double? videoAspectRatio,
   }) =>
       BrowserMediaSnapshot(
         mode: mode ?? this.mode,
@@ -143,10 +146,11 @@ class BrowserMediaSnapshot {
         error: clearError ? null : (error ?? this.error),
         fps: fps ?? this.fps,
         bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+        videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
       );
 }
 
-/// Port implemented by pa-remote WebRTC adapter (or a local fake/demo for tests).
+/// Port implemented by pa-remote MoQ adapter (or a local fake/demo for tests).
 abstract class BrowserMediaPort {
   Stream<BrowserMediaSnapshot> get snapshots;
   BrowserMediaSnapshot get current;
@@ -161,7 +165,7 @@ abstract class BrowserMediaPort {
   Future<void> sendText(String leaseId, String text);
   Future<void> dispose();
 
-  /// Builds the live video surface (e.g. flutter_webrtc RTCVideoView).
+  /// Builds the live video surface (e.g. a native decoder texture).
   Widget buildVideoSurface(BuildContext context, BrowserMediaSnapshot snapshot);
 }
 
@@ -329,7 +333,7 @@ class BrowserSessionController extends ChangeNotifier {
 }
 
 /// Interactive synthetic implementation for UI development and widget testing
-/// before pa-remote's WebRTC VideoTrack adapter is attached.
+/// before pa-remote's MoQ video adapter is attached.
 class DemoBrowserMediaPort implements BrowserMediaPort {
   DemoBrowserMediaPort({this.stepBoundaryDelay = const Duration(milliseconds: 220)}) {
     _current = BrowserMediaSnapshot(
@@ -505,7 +509,7 @@ class DemoBrowserMediaPort implements BrowserMediaPort {
               Text(
                 snapshot.mode == BrowserControlMode.disconnected
                     ? '画面已断开'
-                    : '${task?.handoffReason ?? 'WebRTC H.264 视频轨就绪'} · ${snapshot.fps ?? 30} fps',
+                    : '${task?.handoffReason ?? 'MoQ H.264 视频轨就绪'} · ${snapshot.fps ?? 30} fps',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,

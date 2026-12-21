@@ -62,6 +62,7 @@ object PaRuntime {
         engine = created
         runtime(app).attach(created.dartExecutor.binaryMessenger)
         edge.attach(created.dartExecutor.binaryMessenger)
+        HubBrowser.register(created)
         PaCallRuntime.register(app, created.dartExecutor.binaryMessenger)
         channel = MethodChannel(created.dartExecutor.binaryMessenger, "dev.paopen.pa_mobile/sync")
         channel.setMethodCallHandler { call, result ->

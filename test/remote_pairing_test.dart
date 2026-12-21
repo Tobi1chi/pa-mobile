@@ -137,19 +137,16 @@ void main() {
       addTearDown(() => tunnel.close());
       expect(tunnel.transportPath, 'lan');
 
-      // 5. Fetch ICE servers over the encrypted Noise tunnel (Lock #3).
-      final iceServers = await tunnel.fetchIceServers();
-      expect(iceServers, isNotEmpty);
-      expect(iceServers.first.urls.first, contains('stun:'));
-
-      // 6. Verify an imposter using a different X25519 static key is rejected!
+      // 5. Verify an imposter using a different X25519 static key is rejected!
       final imposterTunnel = await RemoteTunnel.connect(
         endpoint: endpoint,
         deviceId: device.id,
         clientKeypair: generateX25519Keypair(),
       );
       addTearDown(() => imposterTunnel.close());
-      await expectLater(imposterTunnel.fetchIceServers(), throwsA(isA<Object>()));
+      final rejected = await imposterTunnel.openWebSocket('/pa-app/ws');
+      expect(rejected.closeCode, 4401);
+      expect(imposterTunnel.isClosed, isTrue);
 
       final ws = await tunnel.openWebSocket('/pa-app/ws');
       addTearDown(() => ws.close());
