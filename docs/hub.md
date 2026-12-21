@@ -2,7 +2,7 @@
 
 ## Iroh 构建
 
-手机与主机共用 pa-remote 的 `iroh/`。默认查找相邻仓库 `../DSH-OpenPA/modules/pa-remote/iroh`，独立检出时设置 `PA_IROH_SOURCE` 到同版本目录的绝对路径。需要 rustup、Android NDK 或 Xcode。从该目录用 `rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi` 安装 Android 目标。Gradle 自动构建并打包 .so，默认覆盖三个 ABI，可用 `PA_IROH_ABIS=arm64-v8a` 缩短本机调试构建。iOS 的目标为 `aarch64-apple-ios`，模拟器按 CPU 选择 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`，Runner 在链接前执行 `tool/build_iroh_ios.sh`。本机传输通过私有 socketpair 与 Rust 交互。
+手机与主机共用 pa-remote 的 `iroh/`。默认查找相邻仓库 `../DSH-OpenPA/modules/pa-remote/iroh`，独立检出时设置 `PA_IROH_SOURCE` 到同版本目录的绝对路径。需要 rustup、Android NDK 或 Xcode。从该目录用 `rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi` 安装 Android 目标。Gradle 自动构建并打包 .so，默认覆盖三个 ABI，可用 `PA_IROH_ABIS=arm64-v8a` 缩短本机调试构建。iOS 的目标为 `aarch64-apple-ios`，模拟器按 CPU 选择 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`，Runner 在链接前执行 `tool/build_iroh_ios.sh`。本机传输通过私有 socketpair 与 Rust 交互。两端的 HubPeer 只传入配对配置、应用消息、文件任务和音频样本。配对后的 Noise、WebSocket、Iroh、重连、确认重放、文件读写和断点规则由共享库处理。原生保管密钥、审批、设备权限和任务进度。
 
 ## 日常使用
 

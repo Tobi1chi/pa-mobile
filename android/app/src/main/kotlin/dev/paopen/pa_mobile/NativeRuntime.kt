@@ -205,7 +205,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
             }
             "envelope" -> {
                 val message = JSONObject(args.getString("data"))
-                check(message.optString("sid") != sid && message.optString("path") != "/pa-app/ws")
+                check(message.optString("t") != "local.file" && message.optString("sid") != sid && message.optString("path") != "/pa-app/ws")
                 check(phase == "online" && send(message)) { "offline" }
             }
             else -> error("unknown_operation")

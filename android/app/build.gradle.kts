@@ -75,7 +75,6 @@ flutter {
 dependencies {
     implementation(project(":sense-runtime"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     implementation("androidx.work:work-runtime:2.10.5")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("com.google.android.gms:play-services-auth-api-phone:18.3.0")

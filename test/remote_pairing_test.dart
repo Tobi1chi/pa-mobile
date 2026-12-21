@@ -38,11 +38,11 @@ void main() {
     });
   });
 
-  group('Dart <-> Go pa-remote-sidecar live Noise IK E2EE pairing', () {
-    test('pairs via pinned-TLS Noise IK and exchanges /pa-app/ws frames with real Go sidecar', () async {
+  group('Dart <-> Rust pa-remote-sidecar live Noise IK E2EE pairing', () {
+    test('pairs via pinned-TLS Noise IK and exchanges /pa-app/ws frames with real Rust sidecar', () async {
       final sidecarBin = File('../pa-remote/bin/pa-remote-sidecar');
       if (!sidecarBin.existsSync()) {
-        markTestSkipped('Go sidecar binary not built at ${sidecarBin.path}');
+        markTestSkipped('Rust sidecar binary not built at ${sidecarBin.path}');
         return;
       }
 
@@ -88,7 +88,7 @@ void main() {
         await req.response.close();
       });
 
-      // 2. Spawn the real Go pa-remote-sidecar binary (pinned TLS on 127.0.0.1:0).
+      // 2. Spawn the real Rust pa-remote-sidecar binary (pinned TLS on 127.0.0.1:0).
       final stateDir = await Directory.systemTemp.createTemp('pa_remote_dart_e2e_');
       addTearDown(() => stateDir.delete(recursive: true));
 

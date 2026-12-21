@@ -264,41 +264,22 @@ final class HubFiles {
     }
     let part = items[n]
     let id = try part.required("id")
-    guard let size = part["size"] as? Int, let start = part["offset"] as? Int else {
-      throw PaFailure.invalid
-    }
     let request = "file-" + UUID().uuidString
-    var env: PaMap = ["id": request, "t": "http.req", "path": "/pa-app/files/hub/" + id]
-    var headers = ["Authorization": "Bearer " + binding.token]
-    let method: String
-    if job["state"] as? String == "cancelling" {
-      method = "DELETE"
-    } else if let ref = job["download"] as? String {
-      method = "GET"
-      env["path"] = "/pa-app/files/" + ref
-      if size > 0 { headers["Range"] = "bytes=\(start)-\(min(size-1,start+262143))" }
-    } else if offered != id {
-      method = "POST"
-      headers["X-File-Size"] = String(size)
-      headers["X-File-Destination"] = try job.required("destination")
-      headers["X-File-Name"] = try part.required("name").addingPercentEncoding(
-        withAllowedCharacters: .alphanumerics)
-      headers["Content-Type"] = try part.required("mime")
-    } else {
-      method = "PUT"
-      let file = try FileHandle(forReadingFrom: url(part))
-      defer { try? file.close() }
-      try file.seek(toOffset: UInt64(start))
-      guard let bytes = try file.read(upToCount: min(size - start, 262144)), !bytes.isEmpty else {
-        throw PaFailure.store
+    let cancel = job["state"] as? String == "cancelling"
+    if job["download"] != nil, part["offset"] as? Int == 0 {
+      let path = try url(part)
+      if !fm.fileExists(atPath: path.path) {
+        try Data().write(to: path, options: .withoutOverwriting)
       }
-      env["bodyB64"] = bytes.base64EncodedString()
-      headers["X-File-Offset"] = String(start)
     }
-    env["method"] = method
-    env["headers"] = headers
-    if method != "DELETE" { jobs[i]["state"] = "sending" }
-    pending = (request, try job.required("id"), method)
+    let env: PaMap = [
+      "id": request, "part": part, "file": try url(part).path,
+      "cancel": cancel, "offered": offered == id,
+      "download": job["download"] as? String ?? "",
+      "destination": job["destination"] as? String ?? "",
+    ]
+    if !cancel { jobs[i]["state"] = "sending" }
+    pending = (request, try job.required("id"), cancel ? "DELETE" : "")
     try send?(env)
     queue.asyncAfter(deadline: .now() + 30) { [weak self] in
       guard let self, self.pending?.id == request else { return }
@@ -319,14 +300,14 @@ final class HubFiles {
     do {
       let state = jobs[i]["state"] as? String
       let status = env["status"] as? Int ?? 0
-      let data = Data(base64Encoded: env["bodyB64"] as? String ?? "") ?? Data()
+      let complete = env["committed"] as? Bool == true
       if req.method == "DELETE" {
         guard [200, 404, 410].contains(status) else {
           failed(i, "http_\(status)")
           return
         }
         jobs[i]["state"] =
-          (try? PaMap.decode(data)["state"] as? String) == "committed" ? "committed" : "cancelled"
+          complete ? "committed" : "cancelled"
       } else {
         guard state == "sending" else {
           kick()
@@ -337,37 +318,13 @@ final class HubFiles {
           return
         }
         var items = parts(jobs[i])
-        guard let n = jobs[i]["index"] as? Int, let size = items[n]["size"] as? Int,
-          let start = items[n]["offset"] as? Int
-        else { throw PaFailure.store }
-        let complete: Bool
-        if req.method == "GET" {
-          let end = start + data.count
-          let range = (env["headers"] as? PaMap)?["content-range"] as? String
-          guard end <= size,
-            size == 0
-              || (!data.isEmpty && status == 206 && range == "bytes \(start)-\(end-1)/\(size)")
-          else { throw PaFailure.invalid }
-          let path = try url(items[n])
-          if start == 0 { try Data().write(to: path) }
-          let file = try FileHandle(forWritingTo: path)
-          defer { try? file.close() }
-          guard try file.seekToEnd() >= UInt64(start) else { throw PaFailure.store }
-          try file.seek(toOffset: UInt64(start))
-          try file.write(contentsOf: data)
-          try file.truncate(atOffset: UInt64(end))
-          try file.synchronize()
-          items[n]["offset"] = end
-          complete = end == size
-        } else {
-          let body = try PaMap.decode(data)
-          guard let offset = body["offset"] as? Int, (0...size).contains(offset) else {
-            throw PaFailure.invalid
-          }
+        guard let n = jobs[i]["index"] as? Int, let end = env["offset"] as? Int else {
+          throw PaFailure.store
+        }
+        items[n]["offset"] = end
+        if env["method"] as? String != "GET" {
           offered = try items[n].required("id")
-          items[n]["offset"] = offset
-          items[n]["ref"] = try body.required("id")
-          complete = body["state"] as? String == "committed"
+          items[n]["ref"] = try env.required("ref")
         }
         if complete {
           offered = ""

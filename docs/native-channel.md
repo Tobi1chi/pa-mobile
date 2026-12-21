@@ -23,6 +23,10 @@ Reuse v1 DB in lib/store/thread_store.dart, Flutter only writes UI metadata whil
 - Flutter 的 HTTP 和浏览器媒体信令通过同一加密通道。通话使用 `dev.paopen.pa_mobile/call`，按会话 ID 接收快照、接通、控制和挂断。相机仅在本机预览。浏览器由原生 MediaCodec 或 VideoToolbox 解码，在 `dev.paopen.pa_mobile/browser` 注册纹理，失去连接时清除编辑权限和未提交输入。
 - 需要回退时构建 `flutter build apk --debug --dart-define=PA_NATIVE_RUNTIME=false`，用相同签名覆盖安装并打开。启动时 Android 调用 `handoff` 先停止原生通信和周期唤醒，保留授权与队列，iOS 清除原生后台绑定。Dart 随后读取同一数据库并接管消息。语音和浏览器需要原生 Hub。恢复默认构建后重新打开即可迁回。不要选择「解除配对」，它会清理本地数据。
 
+## Rust 进程内接口
+
+移动端将私有 socketpair 的一端交给 `pa_iroh_start`。每条记录由一字节类型、四字节大端长度、正文组成。类型 1 只在启动时传递配对配置。0 是业务信封，2 是新路径状态，3 通知可以打开上游，4 暂停文件和扩展，6 是视频，8 是 PCM，9 更新诊断，10 是来自原生任务队列的文件块指令。只有原生任务可以发送本地文件指令，本地路径不进入网络信封。关闭描述符结束该运行时。
+
 ## 语音接通与诊断
 
 手机拨出与接听共用同一个通话状态机。`hello.ok` 用来恢复任务、字幕和会话标识，主机此时可能仍在启动语音服务。收到 `state.connection=live` 才开始计时，重连沿用首次接通时间。原生接通期限为 25 秒，握手不会取消它。Iroh 暂时断开有独立的 12 秒恢复窗口，传输恢复后仍需满足语音服务就绪条件。

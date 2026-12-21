@@ -199,6 +199,7 @@ class _TransfersState extends State<TransfersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final media = status['media'] is Map ? status['media'] as Map : const {};
     final path = switch (status['path']) {
       'lan' => '局域网直连',
       'relay' => '中继',
@@ -239,10 +240,10 @@ class _TransfersState extends State<TransfersScreen> {
               PaRow(
                 title: '数据路径',
                 subtitle: status['reason'] ?? path,
-                value: (status['media']?['hub'] ?? path).toString(),
+                value: (media['hub'] ?? path).toString(),
               ),
               for (final e in {'voice': '语音', 'browser': '浏览器'}.entries)
-                PaRow(title: e.value, value: status['media']?[e.key] ?? '暂无路径数据'),
+                PaRow(title: e.value, value: media[e.key] ?? '暂无路径数据'),
               PaRow(
                 title: '已接收 / 已发送',
                 value: '${status["rx"] ?? 0} / ${status["tx"] ?? 0}',

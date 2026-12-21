@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		504148554200000000000010 /* HubWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000000; };
 		504148554200000000000011 /* HubPeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000001; };
 		504148554200000000000012 /* HubFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000002; };
 		504148554200000000000013 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000003; };
@@ -27,7 +26,6 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
-		50414E415449564500000001 /* PaNoise.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50414E415449564500000000 /* PaNoise.swift */; };
 		50414E415449564500000011 /* PaInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50414E415449564500000010 /* PaInbox.swift */; };
 		50414E415449564500000021 /* PaTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50414E415449564500000020 /* PaTransport.swift */; };
 		50414E415449564500000031 /* PaRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50414E415449564500000030 /* PaRuntime.swift */; };
@@ -61,7 +59,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		504148554200000000000000 /* HubWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubWire.swift; sourceTree = "<group>"; };
 		504148554200000000000001 /* HubPeer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPeer.swift; sourceTree = "<group>"; };
 		504148554200000000000002 /* HubFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubFiles.swift; sourceTree = "<group>"; };
 		504148554200000000000003 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -91,7 +88,6 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		50414E415449564500000000 /* PaNoise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaNoise.swift; sourceTree = "<group>"; };
 		50414E415449564500000010 /* PaInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaInbox.swift; sourceTree = "<group>"; };
 		50414E415449564500000020 /* PaTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaTransport.swift; sourceTree = "<group>"; };
 		50414E415449564500000030 /* PaRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaRuntime.swift; sourceTree = "<group>"; };
@@ -162,7 +158,6 @@
 				97C147021CF9000F007C117D /* Info.plist */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
-				50414E415449564500000000 /* PaNoise.swift */,
 				50414E415449564500000010 /* PaInbox.swift */,
 				5041534F554E440000000060 /* PaPackSound.swift */,
 				5041534F554E440000000050 /* pa_purr.wav */,
@@ -171,7 +166,6 @@
 				5041534F554E440000000020 /* pa_bell.wav */,
 				5041534F554E440000000010 /* pa_alarm.wav */,
 				50414E415449564500000020 /* PaTransport.swift */,
-				504148554200000000000000 /* HubWire.swift */,
 				504148554200000000000001 /* HubPeer.swift */,
 				504148554200000000000002 /* HubFiles.swift */,
 				50414E415449564500000030 /* PaRuntime.swift */,
@@ -370,11 +364,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				50414E415449564500000001 /* PaNoise.swift in Sources */,
 				50414E415449564500000011 /* PaInbox.swift in Sources */,
 				5041534F554E440000000061 /* PaPackSound.swift in Sources */,
 				50414E415449564500000021 /* PaTransport.swift in Sources */,
-				504148554200000000000010 /* HubWire.swift in Sources */,
 				504148554200000000000011 /* HubPeer.swift in Sources */,
 				504148554200000000000012 /* HubFiles.swift in Sources */,
 				50414E415449564500000031 /* PaRuntime.swift in Sources */,

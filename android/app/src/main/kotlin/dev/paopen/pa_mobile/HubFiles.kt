@@ -1,13 +1,10 @@
 package dev.paopen.pa_mobile
 
 import android.content.Context
-import android.net.Uri
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
-import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -235,37 +232,18 @@ internal class HubFiles(
         }
         val p=parts(job).getJSONObject(index)
         val id=p.getString("id")
-        val start=p.getLong("offset")
-        val size=p.getLong("size")
-        val headers=edgeJson("Authorization" to ("Bearer "+pair!!.getString("token")))
-        val download=job.has("download")
-        val path=if(download) "/pa-app/files/"+job.getString("download") else "/pa-app/files/hub/$id"
         val rid=(if(job.optBoolean("directOnly") || !policy.getBoolean("allowRelay",true)) "file-local-" else "file-")+UUID.randomUUID()
-        val env=edgeJson("t" to "http.req","id" to rid,"path" to path,"headers" to headers)
-        if(job.optString("state")=="cancelling")command="DELETE"
-        else {
-            save(job,"sending")
-            command=when{
-                download -> {
-                    if(size>0)headers.put("Range","bytes=$start-${minOf(size-1,start+262143)}")
-                    "GET"
-                }
-                offered!=id -> {
-                    headers.put("X-File-Size",size.toString()).put("X-File-Name",Uri.encode(p.optString("name")))
-                        .put("Content-Type",p.getString("mime")).put("X-File-Destination",job.getString("destination"))
-                    "POST"
-                }
-                else -> {
-                    val bytes=ByteArray(minOf(size-start,262144L).toInt())
-                    RandomAccessFile(File(root,id),"r").use{it.seek(start);it.readFully(bytes)}
-                    headers.put("X-File-Offset",start.toString())
-                    env.put("bodyB64",Base64.encodeToString(bytes,Base64.NO_WRAP))
-                    "PUT"
-                }
-            }
-        }
+        val cancel=job.optString("state")=="cancelling"
+        if(!cancel)save(job,"sending")
+        command=if(cancel)"DELETE" else ""
+        // Only the job owner creates staging files. A late response cannot
+        // recreate a download after cancellation or permission revocation.
+        if (job.has("download") && p.getLong("offset") == 0L) File(root,id).createNewFile()
+        val env=edgeJson("t" to "local.file","id" to rid,"part" to p,
+            "file" to File(root,id).absolutePath,"cancel" to cancel,"offered" to (offered==id),
+            "download" to job.optString("download"),"destination" to job.optString("destination"))
         request=rid;current=job
-        if(!dispatch(env.put("method",command))){disconnect();return}
+        if(!dispatch(env)){disconnect();return}
         serial.schedule({
             if(request==rid){
                 request="";current=null;offered=""
@@ -292,10 +270,10 @@ internal class HubFiles(
     }
     private fun reply(job:JSONObject,env:JSONObject){
         val status=env.optInt("status")
-        val raw=Base64.decode(env.optString("bodyB64"),Base64.NO_WRAP)
+        command=env.optString("method",command)
         if(command=="DELETE"){
             if(status in listOf(200,404,410)){
-                val done=status==200 && JSONObject(String(raw)).optString("state")=="committed"
+                val done=env.optBoolean("committed")
                 save(job,if(done)"committed" else "cancelled")
             }else{
                 save(job.put("error","http_$status"),"cancel_pending")
@@ -308,20 +286,11 @@ internal class HubFiles(
         val i=job.getInt("index")
         val p=parts(job).getJSONObject(i)
         val id=p.getString("id")
-        val size=p.getLong("size")
-        val complete=if(command=="GET"){
-            val start=p.getLong("offset")
-            check(start+raw.size<=size && (raw.isNotEmpty()||size==0L))
-            if(size>0)check(status==206 && env.getJSONObject("headers").optString("content-range")=="bytes $start-${start+raw.size-1}/$size")
-            RandomAccessFile(File(root,id),"rw").use{check(it.length()>=start);it.seek(start);it.write(raw);it.setLength(start+raw.size);it.fd.sync()}
-            p.put("offset",start+raw.size)
-            start+raw.size==size
-        }else{
-            val body=JSONObject(String(raw))
+        val complete=env.getBoolean("committed")
+        p.put("offset",env.getLong("offset"))
+        if(command!="GET"){
             offered=id
-            p.put("offset",body.getLong("offset"))
-            p.put("ref",body.getString("id"))
-            body.getString("state")=="committed"
+            p.put("ref",env.getString("ref"))
         }
         if(command!="POST" || complete) lastJob=job.getString("id")
         if(complete){job.put("index",i+1);offered=""}
