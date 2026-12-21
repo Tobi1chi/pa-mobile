@@ -192,7 +192,8 @@ class _ProfileCard extends StatelessWidget {
         final status = !online ? '不在线' : switch (path) {
           'lan' => '在线 · 局域网直连',
           'relay' => '在线 · 中继连接',
-          'rtc-direct' => '在线 · P2P 直连',
+          'iroh-direct' => '在线 · Iroh 直连',
+          'iroh-relay' => '在线 · Iroh 中继',
           _ => '在线',
         };
         return Container(

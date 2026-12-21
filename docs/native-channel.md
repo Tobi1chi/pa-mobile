@@ -1,6 +1,6 @@
 # Flutter ↔ native runtime v1
 
-[Hub](hub.md) adds scoped hubStatus (map), hubEnabled, queueFiles and downloadFile (task id), listFiles (JSON string), fileAction, and filesChanged events. Android also handles extensionGrant and filePolicy. Handoff suspends native ownership and preserves queued files. Unbind removes the pairing. Paths include lan, relay and rtc-direct.
+[Hub](hub.md) adds scoped hubStatus (map), hubEnabled, queueFiles and downloadFile (task id), listFiles (JSON string), fileAction, and filesChanged events. Android also handles extensionGrant and filePolicy. Handoff suspends native ownership and preserves queued files. Unbind removes the pairing. Paths include lan, relay (Worker), iroh-direct and iroh-relay. Media ICE status is independent of these routes.
 
 MethodChannel `dev.paopen.pa_mobile/runtime` using StandardMethodCodec. All commands use maps, return null on success, errors via PlatformException. Only pa-remote pairings use native control. Flutter completes QR bootstrap and secure credential migration before bind. Native stores credentials in Keystore/Keychain. No secrets in logs or events.
 

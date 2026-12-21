@@ -117,7 +117,7 @@ final class PaTransport {
   let files: HubFiles
   private var hub = HubWire()
   private var peer: HubPeer?
-  private var direct = false
+  private var onIroh = false
   private var resuming = false
   private var handshaking = false
   private var ice: PaMap = [:]
@@ -126,7 +126,7 @@ final class PaTransport {
     if diagnose && hub.enabled && online && !resuming { try write(["t":"hub.status"]) }
     return ["hub":hub.enabled && online && !resuming,"enabled":hubEnabled,"path":online && !resuming ? hub.path : "offline",
       "epoch":hub.epoch,"ice":ice,"rx":Int(hub.rx),"tx":Int(hub.tx),"bytes":hub.counters,
-      "reason":direct ? "数据直连就绪" : hub.epoch > 1 ? "已恢复连接" : "初始连接"]
+      "reason":onIroh ? (hub.path == "iroh-direct" ? "Iroh 直连就绪" : "Iroh 中继就绪") : hub.epoch > 1 ? "已恢复连接" : "初始连接"]
   }
   func setHub(_ value: Bool) {
     UserDefaults.standard.set(value,forKey:"pa.hub")
@@ -207,7 +207,7 @@ final class PaTransport {
 
   func retry() {
     guard enabled else { return }
-    if socket == nil && !direct {
+    if socket == nil && !onIroh {
       connect(relay: binding.remote.lan == nil)
     } else if online && !resuming {
       ping()
@@ -238,7 +238,7 @@ final class PaTransport {
 
   private func update(_ phase: String, _ extra: PaMap = [:]) {
     self.phase = phase
-    state = ["phase": phase, "kind": "state", "path": direct ? "rtc-direct" : relay ? "relay" : "lan", "attempt": retryCount]
+    state = ["phase": phase, "kind": "state", "path": onIroh ? hub.path : relay ? "relay" : "lan", "attempt": retryCount]
     state.merge(extra) { _, value in value }
     event?(state)
   }
@@ -278,12 +278,12 @@ final class PaTransport {
 
   private func close() {
     timer?.cancel()
-    let connected = socket != nil || direct || resuming
+    let connected = socket != nil || onIroh || resuming
     if hub.enabled && online && !resuming { try? hub.send(["t":"hub.end"],paused:false,sender:push) }
     files.disconnect()
     peer?.close()
     peer = nil
-    direct = false
+    onIroh = false
     resuming = false
     hub = HubWire()
     ice = [:]
@@ -324,7 +324,7 @@ final class PaTransport {
       let before = hub.tx
       do {try hub.send(envelope,paused:resuming,sender:push)}
       catch {
-        guard direct, hub.tx>before, let peer else {throw error}
+        guard onIroh, hub.tx>before, let peer else {throw error}
         peer.failure?()
       }
     }
@@ -332,7 +332,7 @@ final class PaTransport {
   }
 
   private func push(_ clear: Data) throws {
-    if direct {
+    if onIroh {
       guard let peer else {throw PaFailure.offline}
       try peer.send(clear)
       return
@@ -341,33 +341,37 @@ final class PaTransport {
     try wire(noise.encrypt(clear))
   }
 
-  private func probeDirect() {
-    guard online, relay, hub.enabled, !direct, peer == nil, let p = try? HubPeer(binding,queue:queue) else {return}
+  private func probeIroh() {
+    guard online, relay, hub.enabled, !onIroh, peer == nil, let p = try? HubPeer(binding,queue:queue) else {return}
     peer = p
     p.signal = { [weak self] env in try self?.write(env) }
     p.ready = { [weak self,weak p] in
       guard let self, let p, self.peer === p else {return}
       try p.send(self.hub.attach())
     }
-    p.incoming = { [weak self] bytes in try self?.packet(bytes,rtc:true) }
+    p.incoming = { [weak self] bytes in try self?.packet(bytes,iroh:true) }
     p.failure = { [weak self,weak p] in
       guard let self, let p, self.peer === p else {return}
       self.peer = nil
       p.close()
-      if self.direct {
-        self.direct = false
+      if self.onIroh {
+        self.onIroh = false
         self.resuming = true
         self.files.disconnect()
         self.connect(relay:true)
       } else {
         try? self.push(self.hub.attach("hub.recover"))
-        try? self.write(["t":"rtc.close","sessionId":p.id])
-        self.queue.asyncAfter(deadline:.now()+15) { [weak self] in self?.probeDirect() }
+        self.queue.asyncAfter(deadline:.now()+15) { [weak self] in self?.probeIroh() }
       }
     }
-    do {try write(["t":"rtc.ice_servers","id":p.id])} catch {p.failure?()}
-    queue.asyncAfter(deadline:.now()+18) { [weak self,weak p] in
-      if self?.direct == false {p?.failure?()}
+    p.routeChanged = { [weak self,weak p] in
+      guard let self, let p, self.peer === p, self.onIroh else {return}
+      self.hub.path = p.path
+      self.update("online")
+    }
+    do {try p.start()} catch {p.failure?()}
+    queue.asyncAfter(deadline:.now()+25) { [weak self,weak p] in
+      if self?.onIroh == false {p?.failure?()}
     }
   }
 
@@ -428,17 +432,17 @@ final class PaTransport {
       else {try write(["t": "ws.open", "sid": sid, "path": "/pa-app/ws"])}
       return
     }
-    try self.packet(noise.decrypt(packet), rtc:false)
+    try self.packet(noise.decrypt(packet), iroh:false)
   }
 
-  private func packet(_ clear:Data,rtc:Bool) throws {
+  private func packet(_ clear:Data,iroh:Bool) throws {
     guard let envelope = try hub.read(clear,sender:push) else {return}
     let kind = try envelope.required("t")
     if kind == "hub.ready" {
-      direct = rtc
+      onIroh = iroh
       resuming = false
-      try hub.ready(envelope,path:rtc ? "rtc-direct" : relay ? "relay" : "lan",sender:push)
-      if rtc {
+      try hub.ready(envelope,path:iroh ? (peer?.path ?? "offline") : relay ? "relay" : "lan",sender:push)
+      if iroh {
         let old = socket
         socket = nil
         old?.cancel(with:.goingAway, reason:nil)
@@ -450,14 +454,14 @@ final class PaTransport {
       update("online")
       heartbeat()
       files.online()
-      probeDirect()
+      probeIroh()
       return
     }
     if kind == "hub.reset" {fail();return}
     if kind == "hub.skip" {return}
     if kind == "hub.status" {ice=envelope["headers"] as? PaMap ?? [:];return}
     let id = (envelope["sessionId"] ?? envelope["id"]) as? String ?? ""
-    if id.hasPrefix("hub-") && kind.hasPrefix("rtc.") {
+    if id.hasPrefix("hub-") && kind.hasPrefix("hub.iroh.") {
       if let peer, peer.id == id {try peer.receive(envelope)}
       return
     }

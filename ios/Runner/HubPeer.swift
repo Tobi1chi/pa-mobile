@@ -1,137 +1,112 @@
+import Darwin
 import Foundation
-import WebRTC
 
-/// Data only. Keeps voice devices and browser leases independent of the socket.
-final class HubPeer: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
+/// The shared Rust endpoint owns QUIC. Noise stays on PaTransport's serial queue.
+final class HubPeer {
   let id = "hub-" + UUID().uuidString
   private let queue: DispatchQueue
+  private let writer = DispatchQueue(label: "dev.paopen.iroh.writer")
+  private let capacity = DispatchSemaphore(value: 128)
   private let noise: PaNoise
   private let device: String
-  private var pc: RTCPeerConnection?
-  private var dc: RTCDataChannel?
+  private var socket: FileHandle?
   private var established = false
-  private var answered = false
-  private var pending: [RTCIceCandidate] = []
   private var closed = false
+  private(set) var path = "offline"
   var signal: ((PaMap) throws -> Void)?
   var failure: (() -> Void)?
   var incoming: ((Data) throws -> Void)?
   var ready: (() throws -> Void)?
+  var routeChanged: (() -> Void)?
+
   init(_ pair: PaBinding, queue: DispatchQueue) throws {
     device = pair.device.id
     noise = try pair.noise()
     self.queue = queue
-    super.init()
   }
+
+  func start() throws {
+    var fds: [Int32] = [-1, -1]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { throw PaFailure.offline }
+    let file = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+    _ = fcntl(fds[0], F_SETNOSIGPIPE, 1)
+    socket = file
+    pa_iroh_start(fds[1])
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      do {
+        while true {
+          let header = try Self.read(file, 5)
+          let n = header.dropFirst().reduce(0) { $0 << 8 | Int($1) }
+          guard n <= 32768 else { throw PaFailure.invalid }
+          let data = try Self.read(file, n)
+          guard let self else { return }
+          self.post { try $0.packet(header[0], data) }
+        }
+      } catch { self?.post { $0.failure?() } }
+    }
+  }
+
+  private static func read(_ file: FileHandle, _ n: Int) throws -> Data {
+    var buffer = Data()
+    while buffer.count < n {
+      guard let part = try file.read(upToCount: n - buffer.count), !part.isEmpty else {
+        throw PaFailure.offline
+      }
+      buffer.append(part)
+    }
+    return buffer
+  }
+
   private func post(_ f: @escaping (HubPeer) throws -> Void) {
     queue.async { [weak self] in
       guard let self, !self.closed else { return }
       do { try f(self) } catch { self.failure?() }
     }
   }
-  private func start(_ servers: [PaMap]) throws {
-    let cfg = RTCConfiguration()
-    cfg.sdpSemantics = .unifiedPlan
-    cfg.iceServers = servers.flatMap { entry -> [RTCIceServer] in
-      let urls = entry["urls"] as? [String] ?? [entry["urls"] as? String ?? ""]
-      return urls.filter { $0.hasPrefix("stun:") }.map { RTCIceServer(urlStrings: [$0]) }
-    }
-    let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-    guard
-      let peer = PaCallRuntime.shared.factory.peerConnection(
-        with: cfg, constraints: constraints, delegate: self),
-      let channel = peer.dataChannel(
-        forLabel: "pa-hub-v2", configuration: RTCDataChannelConfiguration())
-    else { throw PaFailure.offline }
-    pc = peer
-    dc = channel
-    channel.delegate = self
-    peer.offer(for: constraints) { [weak self] sdp, err in
-      self?.post { me in
-        guard let sdp, err == nil else { throw PaFailure.invalid }
-        me.pc?.setLocalDescription(sdp) { [weak me] err in
-          me?.post { owner in
-            if err != nil { throw PaFailure.invalid }
-            try owner.signal?([
-              "t": "rtc.offer", "sessionId": owner.id, "kind": "hub", "sdp": sdp.sdp,
-            ])
-          }
-        }
+
+  private func packet(_ tag: UInt8, _ bytes: Data) throws {
+    switch tag {
+    case 1:
+      try signal?(["t": "hub.iroh", "id": id, "data": String(decoding: bytes, as: UTF8.self)])
+    case 2, 3:
+      let first = path == "offline"
+      path = tag == 2 ? "iroh-direct" : "iroh-relay"
+      if first { try put(0, noise.initiate(deviceID: device)) } else { routeChanged?() }
+    case 0:
+      if established {
+        try incoming?(noise.decrypt(bytes))
+      } else {
+        try noise.finish(bytes)
+        established = true
+        try ready?()
       }
+    default: throw PaFailure.invalid
     }
   }
+
+  private func put(_ tag: UInt8, _ data: Data) throws {
+    guard let socket, capacity.wait(timeout: .now()) == .success else { throw PaFailure.offline }
+    var frame = Data([tag])
+    withUnsafeBytes(of: UInt32(data.count).bigEndian) { frame.append(contentsOf: $0) }
+    frame.append(data)
+    writer.async { [weak self, capacity, frame] in
+      defer { capacity.signal() }
+      do { try socket.write(contentsOf: frame) } catch { self?.post { $0.failure?() } }
+    }
+  }
+
+  func send(_ clear: Data) throws { try put(0, noise.encrypt(clear)) }
   func receive(_ env: PaMap) throws {
-    switch env["t"] as? String {
-    case "rtc.ice_servers": try start(env["iceServers"] as? [PaMap] ?? [])
-    case "rtc.answer":
-      pc?.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: try env.required("sdp"))) {
-        [weak self] error in
-        self?.post { me in
-          if error != nil { throw PaFailure.invalid }
-          me.answered = true
-          for c in me.pending { me.pc?.add(c) { _ in } }
-          me.pending.removeAll()
-        }
-      }
-    case "rtc.ice":
-      let c = RTCIceCandidate(
-        sdp: try env.required("candidate"),
-        sdpMLineIndex: (env["sdpMLineIndex"] as? NSNumber)?.int32Value ?? 0,
-        sdpMid: env["sdpMid"] as? String)
-      if answered { pc?.add(c) { _ in } } else { pending.append(c) }
-    case "rtc.close": failure?()
-    default: break
+    if env["t"] as? String == "hub.iroh.addr" {
+      try put(1, Data(env.required("data").utf8))
+    } else if !established {
+      failure?()
     }
   }
   func close() {
     closed = true
-    dc?.delegate = nil
-    dc?.close()
-    dc = nil
-    pc?.delegate = nil
-    pc?.close()
-    pc = nil
+    if let socket { _ = shutdown(socket.fileDescriptor, SHUT_RDWR) }
+    socket = nil
   }
-  private func transmit(_ data: Data) throws {
-    guard dc?.sendData(RTCDataBuffer(data: data, isBinary: true)) == true else {
-      throw PaFailure.offline
-    }
-  }
-  func send(_ data: Data) throws { try transmit(noise.encrypt(data)) }
-  func dataChannelDidChangeState(_ channel: RTCDataChannel) {
-    let state = channel.readyState
-    post { me in
-      if state == .open { try me.transmit(me.noise.initiate(deviceID: me.device)) }
-      if state == .closed { me.failure?() }
-    }
-  }
-  func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
-    post { me in
-      if me.established {
-        try me.incoming?(me.noise.decrypt(buffer.data))
-      } else {
-        try me.noise.finish(buffer.data)
-        me.established = true
-        try me.ready?()
-      }
-    }
-  }
-  func peerConnection(_ pc: RTCPeerConnection, didGenerate c: RTCIceCandidate) {
-    post { me in
-      try me.signal?([
-        "t": "rtc.ice", "sessionId": me.id, "sdpMid": c.sdpMid ?? "",
-        "sdpMLineIndex": c.sdpMLineIndex, "candidate": c.sdp,
-      ])
-    }
-  }
-  func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceConnectionState) {
-    if state == .failed || state == .closed || state == .disconnected { post { $0.failure?() } }
-  }
-  func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
-  func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
-  func peerConnection(_ pc: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
-  func peerConnectionShouldNegotiate(_ pc: RTCPeerConnection) {}
-  func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
-  func peerConnection(_ pc: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
-  func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) {}
+  deinit { close() }
 }

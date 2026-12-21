@@ -210,11 +210,11 @@ internal class HubFiles(
         val candidates=waiting
         val cursor=candidates.indexOfFirst{it.optString("id")==lastJob}+1
         val job=(candidates.drop(cursor)+candidates.take(cursor)).firstOrNull{j->
-            if(j.optString("state")=="cancelling")return@firstOrNull !(route=="relay" && j.optBoolean("directOnly"))
+            if(j.optString("state")=="cancelling")return@firstOrNull !(route.endsWith("relay") && j.optBoolean("directOnly"))
             val owner=j.optString("owner")
             if(owner!=""&&!allowed(owner,j.has("download"))){cleanup(j);save(j,"cancelled");return@firstOrNull false}
             val reason=when{
-                route=="relay" && (j.optBoolean("directOnly") || !policy.getBoolean("allowRelay",true))->"relay"
+                route.endsWith("relay") && (j.optBoolean("directOnly") || !policy.getBoolean("allowRelay",true))->"relay"
                 metered && (j.optBoolean("wifiOnly") || !policy.getBoolean("allowMetered",true))->"metered"
                 owner!=""&&!usable(owner)->"foreground"
                 else->""
@@ -280,6 +280,12 @@ internal class HubFiles(
         if(request!=env.getString("id"))return true
         val job=current?:return true
         current=null;request=""
+        if(env.optString("reason")=="direct-required"){
+            offered=""
+            if(job.optString("state")=="sending")save(job.put("error","relay"),"waiting")
+            serial.schedule(::pump, 2, TimeUnit.SECONDS)
+            return true
+        }
         try{reply(job,env)}catch (_:Exception){fail(job,"io")}
         serial.execute(::pump)
         return true

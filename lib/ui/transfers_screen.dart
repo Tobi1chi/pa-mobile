@@ -202,7 +202,8 @@ class _TransfersState extends State<TransfersScreen> {
     final path = switch (status['path']) {
       'lan' => '局域网直连',
       'relay' => '中继',
-      'rtc-direct' => 'P2P 直连',
+      'iroh-direct' => 'Iroh 直连',
+      'iroh-relay' => 'Iroh 中继',
       _ => '离线',
     };
     final enabled = status['enabled'] != false;

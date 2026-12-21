@@ -1,13 +1,18 @@
 package dev.paopen.pa_mobile
 
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
-import org.json.JSONArray
 import org.json.JSONObject
-import org.webrtc.*
-import java.nio.ByteBuffer
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
+import kotlin.concurrent.thread
 
-// Data-only peer. No microphone, camera or TURN credentials are needed.
+/** Rust owns QUIC and route selection. Only the serial owner touches Noise and Hub. */
 internal class HubPeer(
     val id: String,
     pair: JSONObject,
@@ -15,114 +20,102 @@ internal class HubPeer(
     private val signal: (JSONObject) -> Unit,
     private val ready: () -> Unit,
     private val receive: (ByteArray) -> Unit,
+    private val routeChanged: () -> Unit,
     private val failed: () -> Unit,
-) : PeerConnection.Observer, DataChannel.Observer {
-    private val noise = NativeNoise(Base64.decode(pair.getString("privateKey"),Base64.URL_SAFE),
-        Base64.decode(pair.getJSONObject("remote").getString("pk"),Base64.URL_SAFE))
-    private var pc: PeerConnection? = null
-    private var dc: DataChannel? = null
-    private var answered = false
+) {
+    private val noise = NativeNoise(Base64.decode(pair.getString("privateKey"), Base64.URL_SAFE),
+        Base64.decode(pair.getJSONObject("remote").getString("pk"), Base64.URL_SAFE))
+    private val device = pair.getJSONObject("device").getString("id")
+    private val outgoing = ArrayBlockingQueue<Pair<Int, ByteArray>>(128)
+    private var socket: ParcelFileDescriptor? = null
+    private var writer: Thread? = null
     private var established = false
     private var closed = false
-    private val remote = mutableListOf<IceCandidate>()
+    var path = "offline"
+        private set
 
-    private fun post(block: () -> Unit) {
-        serial.execute {
-            if (!closed) try { block() } catch (_:Exception) { failed() }
-        }
-    }
-    fun start(servers: JSONArray) {
-        val ice = mutableListOf<PeerConnection.IceServer>()
-        for (i in 0 until servers.length()) {
-            val item = servers.getJSONObject(i)
-            val urls = item.optJSONArray("urls")
-            val list = if (urls == null) listOf(item.optString("urls")) else List(urls.length()) { urls.getString(it) }
-            list.filter { it.startsWith("stun:") }.forEach { ice.add(PeerConnection.IceServer.builder(it).createIceServer()) }
-        }
-        val peer = PaCallRuntime.factory.createPeerConnection(PeerConnection.RTCConfiguration(ice).also {
-            it.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-        },this) ?: return failed()
-        pc = peer
-        dc = peer.createDataChannel("pa-hub-v2",DataChannel.Init())
-        dc!!.registerObserver(this)
-        peer.createOffer(Sdp(),MediaConstraints())
+    private external fun startNative(fd: Int)
+
+    private fun post(block: () -> Unit) = serial.execute {
+        if (!closed) try { block() } catch (_: Exception) { failed() }
     }
 
-    private inner class Sdp(val done:()->Unit = {}) : SdpObserver {
-        override fun onCreateSuccess(sdp: SessionDescription) = post {
-            pc?.setLocalDescription(Sdp {
-                signal(edgeJson("t" to "rtc.offer","kind" to "hub","sessionId" to id,"sdp" to sdp.description))
-            },sdp)
+    fun start() {
+        if (!available) return post(failed)
+        val (local, remote) = ParcelFileDescriptor.createSocketPair()
+        socket = local
+        startNative(remote.detachFd())
+        val outbound = ParcelFileDescriptor.dup(local.fileDescriptor)
+        writer = thread(name = "iroh-writer") {
+            val stream = DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(outbound))
+            try {
+                while (true) {
+                    val (kind, data) = outgoing.take()
+                    stream.writeByte(kind)
+                    stream.writeInt(data.size)
+                    stream.write(data)
+                }
+            } catch (_: InterruptedException) {
+                // Owner stopped this path.
+            } catch (_: IOException) {
+                post(failed)
+            } finally { stream.close() }
         }
-        override fun onSetSuccess() = post(done)
-        override fun onCreateFailure(reason:String) = post(failed)
-        override fun onSetFailure(reason:String) = post(failed)
+        thread(name = "iroh-reader") {
+            try {
+                DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(local)).use { stream ->
+                    while (true) {
+                        val kind = stream.readUnsignedByte()
+                        val size = stream.readInt()
+                        if (size !in 0..32768) throw IOException("bad Iroh packet")
+                        val data = ByteArray(size)
+                        stream.readFully(data)
+                        post { packet(kind, data) }
+                    }
+                }
+            } catch (_: IOException) { post(failed) }
+        }
     }
 
-    fun handle(env:JSONObject) {
-        when (env.optString("t")) {
-            "rtc.ice_servers" -> start(env.optJSONArray("iceServers") ?: JSONArray())
-            "rtc.answer" -> pc?.setRemoteDescription(Sdp {
-                answered = true
-                remote.forEach { pc?.addIceCandidate(it) }
-                remote.clear()
-            },SessionDescription(SessionDescription.Type.ANSWER,env.getString("sdp")))
-            "rtc.ice" -> {
-                val c = IceCandidate(env.optString("sdpMid"),env.optInt("sdpMLineIndex"),env.getString("candidate"))
-                if (answered) pc?.addIceCandidate(c) else remote.add(c)
+    private fun packet(kind: Int, data: ByteArray) {
+        when (kind) {
+            1 -> signal(edgeJson("t" to "hub.iroh", "id" to id, "data" to String(data)))
+            2, 3 -> {
+                val first = path == "offline"
+                path = if (kind == 2) "iroh-direct" else "iroh-relay"
+                if (first) put(0, noise.start(edgeJson("deviceId" to device).toString().toByteArray()))
+                else routeChanged()
             }
-            "rtc.close" -> failed()
-        }
-    }
-
-    private fun write(bytes:ByteArray) {
-        check(dc?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes),true)) == true)
-    }
-    fun send(bytes:ByteArray) = write(noise.encrypt(bytes))
-    override fun onMessage(buffer:DataChannel.Buffer) {
-        val bytes = ByteArray(buffer.data.remaining())
-        buffer.data.get(bytes)
-        post {
-            if (established) receive(noise.decrypt(bytes)) else {
-                noise.finish(bytes)
+            0 -> if (established) receive(noise.decrypt(data)) else {
+                noise.finish(data)
                 established = true
                 ready()
             }
+            else -> failed()
         }
     }
-    override fun onStateChange() {
-        val state = dc?.state()
-        post {
-            if (state == DataChannel.State.OPEN) write(noise.start("{}".toByteArray()))
-            if (state == DataChannel.State.CLOSED) failed()
+
+    fun handle(env: JSONObject) {
+        when (env.optString("t")) {
+            "hub.iroh.addr" -> put(1, env.getString("data").toByteArray())
+            "hub.iroh.closed" -> if (!established) failed()
         }
     }
-    override fun onIceCandidate(c:IceCandidate) = post {
-        signal(edgeJson("t" to "rtc.ice","sessionId" to id,"sdpMid" to c.sdpMid,
-            "sdpMLineIndex" to c.sdpMLineIndex,"candidate" to c.sdp))
+
+    private fun put(kind: Int, data: ByteArray) {
+        check(!closed && outgoing.offer(kind to data))
     }
-    override fun onConnectionChange(state:PeerConnection.PeerConnectionState) = post {
-        when (state) {
-            PeerConnection.PeerConnectionState.DISCONNECTED, PeerConnection.PeerConnectionState.FAILED,
-            PeerConnection.PeerConnectionState.CLOSED -> failed()
-            else -> Unit
-        }
-    }
-    override fun onBufferedAmountChange(previous:Long) {}
-    override fun onSignalingChange(state:PeerConnection.SignalingState) {}
-    override fun onIceConnectionChange(state:PeerConnection.IceConnectionState) {}
-    override fun onIceConnectionReceivingChange(receiving:Boolean) {}
-    override fun onIceGatheringChange(state:PeerConnection.IceGatheringState) {}
-    override fun onIceCandidatesRemoved(candidates:Array<out IceCandidate>) {}
-    override fun onAddStream(stream:MediaStream) {}
-    override fun onRemoveStream(stream:MediaStream) {}
-    override fun onDataChannel(channel:DataChannel) {}
-    override fun onRenegotiationNeeded() {}
+    fun send(bytes: ByteArray, localOnly: Boolean = false) = put(if (localOnly) 4 else 0, noise.encrypt(bytes))
+
     fun close() {
         closed = true
-        dc?.unregisterObserver()
-        dc?.close()
-        dc?.dispose()
-        pc?.dispose()
+        writer?.interrupt()
+        socket?.fileDescriptor?.takeIf { it.valid() }?.let { fd ->
+            runCatching { Os.shutdown(fd, OsConstants.SHUT_RDWR) }
+        }
+    }
+
+    companion object {
+        private val available by lazy { runCatching { System.loadLibrary("pa_iroh") }.isSuccess }
     }
 }

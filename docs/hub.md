@@ -1,10 +1,14 @@
 # 手机 Hub 与扩展 SDK
 
+## Iroh 构建
+
+手机与主机共用 pa-remote 的 `iroh/`。默认查找相邻仓库 `../DSH-OpenPA/modules/pa-remote/iroh`，独立检出时设置 `PA_IROH_SOURCE` 到同版本目录的绝对路径。需要 rustup、Android NDK 或 Xcode。从该目录用 `rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi` 安装 Android 目标。Gradle 自动构建并打包 .so，默认覆盖三个 ABI，可用 `PA_IROH_ABIS=arm64-v8a` 缩短本机调试构建。iOS 的目标为 `aarch64-apple-ios`，模拟器按 CPU 选择 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`，Runner 在链接前执行 `tool/build_iroh_ios.sh`。本机传输通过私有 socketpair 与 Rust 交互。
+
 ## 日常使用
 
 配对 pa-remote 后，进「设置 → 文件传输」。点「发送文件到电脑」会放在电脑收件箱，PA 不会收到对话。聊天里添加附件会在文件上传后另发一条消息。Android 的系统分享页也能选择只存电脑。接收时点聊天里的文件卡片，下载完成后可打开、保存或分享。Android 10 及以上保存到 Downloads，旧系统走系统分享。上传和下载都可暂停、继续、取消，失败后在同一条记录重试。取消不会删除已提交到电脑的文件。
 
-页面列出数据路径、手机发收计数、语音与浏览器的主机 ICE 候选和当前会话的业务字节。直连稳定后手机退出 Worker 房间。控制路径退到中继时通话有自己的媒体连接。暂无路径数据时无法判断该媒体是否直连。回退可关「统一通信 Hub」，待传记录等待重新开启。切换前先结束通话。重新配对会改变权限和队列归属。
+页面列出数据路径、手机发收计数、语音与浏览器的主机 ICE 候选和当前会话的业务字节。Iroh 接管后手机退出 Worker 房间。Iroh 直连与 Iroh 官方中继分别显示，中继授权和文件流量开关同时约束 Worker 与 Iroh 中继。控制路径退到中继时通话有自己的媒体连接。暂无路径数据时无法判断该媒体是否直连。回退可关「统一通信 Hub」，待传记录等待重新开启。切换前先结束通话。重新配对会改变权限和队列归属。
 
 | 功能 | Android | iOS |
 |---|---|---|
@@ -12,7 +16,7 @@
 | 第三方分享 | ACTION_SEND 和 ACTION_SEND_MULTIPLE | HubShare 每次一个文件，打开 PA 后导入 |
 | 扩展调用 | 显式绑定本机 Messenger 服务 | 系统分享入口 |
 | 文件网络策略 | 设置页可限制中继、计费网络，叠加调用方权限 | 当前按可用路径恢复传输 |
-| 验证范围 | API 35 模拟器和本机主机 | 工程文件校验、Swift 解析、核心类型检查，待 Xcode 构建与真机 |
+| 验证范围 | API 35 模拟器和本机主机 | 工程文件校验、Swift 解析、含 Iroh 桥接的核心类型检查，待 Xcode 构建与真机 |
 
 iOS 的 Runner 和 HubShare 需要在签名团队下启用同一个 App Group `group.dev.paopen.paMobile`。共享目录仅放当前配对范围和临时文件。分享扩展不会读取主机令牌，也不会直接拨号。
 

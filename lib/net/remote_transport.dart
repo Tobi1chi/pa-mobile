@@ -98,7 +98,7 @@ class RemoteTunnel {
     );
   }
 
-  /// `"lan"` or `"relay"`.
+  /// Native Hub paths also include `iroh-direct` and `iroh-relay`.
   String transportPath;
   /// A view of the platform-owned channel. Closing the view never closes
   /// the service's connection or creates a second WebSocket.

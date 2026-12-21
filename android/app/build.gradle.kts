@@ -48,6 +48,26 @@ kotlin {
     }
 }
 
+// The mobile repo and pa-remote share the same locked Iroh core.
+val irohRoot = file(System.getenv("PA_IROH_SOURCE") ?: "../../../DSH-OpenPA/modules/pa-remote/iroh")
+val irohAbis = System.getenv("PA_IROH_ABIS") ?: "arm64-v8a x86_64 armeabi-v7a"
+for (mode in listOf("debug", "profile", "release")) {
+    val variant = mode.replaceFirstChar { it.uppercase() }
+    val output = layout.buildDirectory.dir("iroh/$mode").get().asFile
+    android.sourceSets.maybeCreate(mode).jniLibs.srcDir(output)
+    val ndk = android.ndkDirectory
+    val nativeHub = tasks.register<Exec>("build${variant}Iroh") {
+        val script = file("../../tool/build_iroh_android.sh")
+        inputs.files(script, irohRoot.resolve("Cargo.toml"), irohRoot.resolve("Cargo.lock"), irohRoot.resolve("rust-toolchain.toml"))
+        inputs.dir(irohRoot.resolve("src"))
+        inputs.property("abis", irohAbis)
+        inputs.property("ndk", ndk.path)
+        outputs.dir(output)
+        commandLine("bash", script, irohRoot, output, ndk, irohAbis, mode)
+    }
+    tasks.matching { it.name == "pre${variant}Build" }.configureEach { dependsOn(nativeHub) }
+}
+
 flutter {
     source = "../.."
 }

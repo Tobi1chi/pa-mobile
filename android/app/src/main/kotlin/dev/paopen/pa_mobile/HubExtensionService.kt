@@ -249,7 +249,7 @@ internal class HubExtensions(private val app:Context,private val serial:Schedule
         outstanding.forEach{it(edgeJson("error" to "outcome_unknown"))}
     }
     private fun usable(g:JSONObject)=online && (!files.metered||authorized(g,"cellular")) &&
-        (files.route!="relay"||authorized(g,"relay")) && (PaRuntime.visibleActivity!=null||authorized(g,"background"))
+        (!files.route.endsWith("relay")||authorized(g,"relay")) && (PaRuntime.visibleActivity!=null||authorized(g,"background"))
     private fun schedule(){
         if(polling||!online||handlers.isEmpty()&&subscriptions.isEmpty())return
         polling=true
@@ -295,6 +295,10 @@ internal class HubExtensions(private val app:Context,private val serial:Schedule
         val id=env.optString("id")
         if(!id.startsWith("ext-"))return false
         val done=replies.remove(id)?:return true
+        if(env.optString("reason")=="direct-required"){
+            done(edgeJson("error" to "outcome_unknown"))
+            return true
+        }
         val result=runCatching{JSONObject(String(Base64.decode(env.getString("bodyB64"),Base64.NO_WRAP)))}.getOrNull()
         done(if(env.optInt("status")==200&&result!=null)result else edgeJson("error" to "unavailable"))
         return true
