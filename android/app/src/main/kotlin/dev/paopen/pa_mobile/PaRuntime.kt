@@ -91,6 +91,7 @@ object PaRuntime {
                     }
                     result.success(null)
                 }
+                "clientVersion" -> result.success(mapOf("version" to BuildConfig.VERSION_NAME, "build" to BuildConfig.VERSION_CODE))
                 "batteryExempt" -> result.success(
                     app.getSystemService(PowerManager::class.java)
                         .isIgnoringBatteryOptimizations(app.packageName),
@@ -154,7 +155,12 @@ object PaRuntime {
         val current = activity ?: return
         if (!resumed || host == null || service != null || starting) return
         starting = true
-        PaSyncService.start(current)
+        try {
+            PaSyncService.start(current)
+        } catch (_: IllegalStateException) {
+            starting = false
+            native?.trace?.add("service_denied")
+        }
     }
 
     fun serviceStarted(current: PaSyncService) {
@@ -179,7 +185,10 @@ object PaRuntime {
     }
 
     fun serviceStopped(current: PaSyncService) {
-        if (service === current) service = null
+        if (service === current) {
+            native?.trace?.add("service_stop")
+            service = null
+        }
         // A new pairing may have arrived while Android was stopping the old service.
         startIfVisible()
     }

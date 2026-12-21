@@ -20,13 +20,15 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
     private val main = Handler(Looper.getMainLooper())
     private val serial = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val vault = NativeBinding(app)
+    val trace = LinkTrace(app)
+    private val path get() = tunnel?.path ?: "lan"
     private val notices = NativeNotices(app)
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private var channel: MethodChannel? = null
     private var binding: JSONObject? = null
     private var inbox: NativeInbox? = null
     private var foreground = false
-    @Volatile private var tunnel: NativeTunnel? = null
+    @Volatile private var tunnel: DeviceSession? = null
     private var sid = ""
     private var welcome: String? = null
     private var phase = "waiting"
@@ -40,12 +42,22 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
     private var rtt: Long? = null
     private var deadline: ScheduledFuture<*>? = null
     private var probe: ScheduledFuture<*>? = null
-    private val edgeSync = NativeEdgeSync(edge, serial, ::send)
+    private val edgeSync = NativeEdgeSync(edge, serial, ::send, trace)
     private val scope get() = binding?.getString("scope")
     @Volatile var active = false
         private set
 
+    private val copies=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val transfers=HubFiles(app,serial,::send){message,local->
+        inbox!!.enqueue(message,local)
+        if(phase=="online")sendText(message.toString())
+        val event=mapOf("scope" to scope,"kind" to "filesChanged")
+        main.post {channel?.invokeMethod("event",event)}
+    }
+    val extensions=HubExtensions(app,serial,copies,transfers){phase=="online" && tunnel?.v2==true && send(it)}
+    private val hubPrefs=app.getSharedPreferences("pa_hub",Context.MODE_PRIVATE)
     init {
+        PaCallRuntime.prepare(app)
         edge.dirty = {
             serial.execute {
                 if (phase == "online") edgeSync.dirty()
@@ -65,6 +77,67 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                     try {
                         val args = JSONObject(call.arguments as? Map<*, *> ?: emptyMap<String, Any>())
                         when (call.method) {
+                            "queueFiles" -> {
+                                check(scope!=null && scope==args.getString("scope"))
+                                copies.execute {
+                                    val staged=runCatching{transfers.stageLocal(args)}
+                                    serial.execute {
+                                        val response=staged.mapCatching {transfers.queue(it)}
+                                        main.post { response.fold({result.success(it)}, {result.error("stage","文件无法暂存",null)}) }
+                                    }
+                                }
+                                return@execute
+                            }
+                            "listFiles","fileAction","downloadFile" -> {
+                                check(scope!=null && scope==args.getString("scope"))
+                                val value=when(call.method){
+                                    "listFiles"->transfers.list().toString()
+                                    "downloadFile"->transfers.queue(args)
+                                    else->{
+                                        val id=args.getString("id")
+                                        when(val op=args.getString("action")){
+                                            "open","share","save"->{
+                                                val (file,mime)=transfers.completed(id)
+                                                val name=args.getString("name").substringAfterLast('/').substringAfterLast('\\')
+                                                val activity=checkNotNull(PaRuntime.visibleActivity)
+                                                val work=Runnable {
+                                                    runCatching { HubExport.deliver(activity,file,mime,name,op) }
+                                                        .fold({main.post {result.success(null)}},{main.post {result.error("file","文件无法打开或保存",null)}})
+                                                }
+                                                if(op=="save")copies.execute(work) else main.post(work)
+                                                return@execute
+                                            }
+                                            else->transfers.action(id,op)
+                                        }
+                                        null
+                                    }
+                                }
+                                main.post {result.success(value)}
+                                return@execute
+                            }
+                            "extensionGrant" -> {
+                                check(scope!=null && scope==args.getString("scope"))
+                                extensions.grant(args.getString("id"),args.getBoolean("allowed"),args.optLong("ttl"))
+                            }
+                            "hubStatus" -> {
+                                if(args.optBoolean("diagnose") && tunnel?.v2==true && path!="offline")send(edgeJson("t" to "hub.status"))
+                                val report=tunnel?.stats().orEmpty() + mapOf("enabled" to hubPrefs.getBoolean("enabled",true),"extensions" to extensions.list(),
+                                    "allowRelay" to hubPrefs.getBoolean("allowRelay",true),
+                                    "allowMetered" to hubPrefs.getBoolean("allowMetered",true))
+                                main.post { result.success(report) }
+                                return@execute
+                            }
+                            "filePolicy" -> {
+                                check(scope!=null && scope==args.getString("scope"))
+                                val key=args.getString("key")
+                                require(key in setOf("allowRelay","allowMetered"))
+                                hubPrefs.edit().putBoolean(key,args.getBoolean("enabled")).apply()
+                                if(phase=="online" && tunnel?.v2==true && path!="offline")transfers.online()
+                            }
+                            "hubEnabled" -> {
+                                hubPrefs.edit().putBoolean("enabled",args.getBoolean("enabled")).apply()
+                                if (active) drop("upgrade")
+                            }
                             "packSound" -> {
                                 val uri = PackSoundProvider.resolve(app, args.getString("group"), args.getString("path"))
                                 main.post { result.success(uri?.toString()) }
@@ -80,9 +153,10 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                             "unbind", "handoff" -> {
                                 val wasActive = active || app.getSharedPreferences("pa_sync", Context.MODE_PRIVATE).contains("native")
                                 vault.clear()
+                                trace.clear()
                                 close()
                                 NativeSyncWorker.cancel(app)
-                                if (wasActive && call.method == "unbind") edge.bindNative(null)
+                                if (wasActive && call.method == "unbind") {transfers.bind(null);edge.bindNative(null)}
                                 if (call.method == "handoff") edge.releaseNative()
                                 main.post { PaRuntime.nativeStopped() }
                             }
@@ -111,7 +185,10 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
             }
             "visibility" -> {
                 foreground = args.getBoolean("foreground")
-                if (foreground) ensureConnected()
+                if (foreground) {
+                    ensureConnected()
+                    if(phase=="online" && tunnel?.v2==true)transfers.online()
+                }
             }
             "enqueue" -> {
                 val raw = args.getString("frame")
@@ -150,7 +227,10 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
             database.close()
             throw e
         }
+        trace.bind(id)
         binding = next
+        extensions.bind(next)
+        transfers.bind(next)
         inbox = database
         active = true
         attempt = 0
@@ -164,6 +244,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         serial.execute {
             try {
                 if (!active) vault.load()?.let { bind(it, false) }
+                trace.add(if (done != null) "worker_start" else "service_start")
                 ensureConnected()
                 if (phase == "online") edgeSync.dirty()
                 if (done != null) {
@@ -173,7 +254,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                         fun checkWindow() {
                             val elapsed = SystemClock.elapsedRealtime() - began
                             if (!active || phase == "stopped") done(true)
-                            else if (phase == "online" && elapsed > 2000 && probe == null && edgeSync.idle &&
+                            else if (phase == "online" && elapsed > 2000 && probe == null && transfers.idle && edgeSync.idle &&
                                 inbox!!.pending().isEmpty() && SystemClock.elapsedRealtime() - lastRx > 900) done(true)
                             else if (elapsed > 45000) done(false)
                             else serial.schedule({ checkWindow() }, 1, TimeUnit.SECONDS)
@@ -181,7 +262,10 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                         checkWindow()
                     }
                 }
-            } catch (_: Exception) { done?.invoke(false) }
+            } catch (_: Exception) {
+                trace.add("recover_error")
+                done?.invoke(false)
+            }
         }
     }
 
@@ -189,7 +273,11 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         serial.execute {
             if (!active || stopReason != null) return@execute
             if (!available) drop("offline")
-            else ensureConnected()
+            else {
+                if (lastError == "offline") trace.add("network_back")
+                if(phase=="online" && tunnel?.v2==true)transfers.online()
+                ensureConnected()
+            }
         }
     }
 
@@ -197,8 +285,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         if (!active || stopReason != null) return
         if (tunnel == null) {
             if (connectivity.activeNetwork == null) {
-                lastError = "offline"
-                state("waiting")
+                if (deadline == null || deadline?.isDone == true) retry("offline")
                 return
             }
             dial(!binding!!.getJSONObject("remote").has("lan"))
@@ -214,7 +301,8 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         lastError = null
         val pair = binding ?: return
         sid = UUID.randomUUID().toString()
-        val failed = {
+        val failed = { cause: String, code: Int? ->
+            trace.add(cause, if (relay) "relay" else "lan", attempt, code = code)
             val remote = pair.getJSONObject("remote")
             if (!relay && phase != "online" && remote.has("relay") && remote.has("room")) {
                 tunnel?.cancel()
@@ -222,14 +310,25 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
             } else drop("connect")
         }
         try {
-            tunnel = NativeTunnel(pair, relay, serial, {
+            tunnel = DeviceSession(pair, relay, serial, {
                 state("authenticating")
                 send(edgeJson("t" to "ws.open", "sid" to sid, "path" to "/pa-app/ws"))
-            }, ::received, failed)
+            }, ::received, failed, {
+                transfers.route=path
+                extensions.online()
+                transfers.online()
+                state()
+            }, {
+                transfers.route="offline"
+                transfers.disconnect()
+                extensions.disconnect()
+            }, hubPrefs.getBoolean("enabled",true),
+                BuildConfig.DEBUG && hubPrefs.getBoolean("forceDirect",false))
             state("connecting")
-            deadline = serial.schedule(failed, if (relay) 16L else 7L, TimeUnit.SECONDS)
+            trace.add("dial", path, attempt)
+            deadline = serial.schedule({ failed("dial_timeout", null) }, if (relay) 16L else 7L, TimeUnit.SECONDS)
             tunnel!!.start()
-        } catch (_: Exception) { failed() }
+        } catch (_: Exception) { failed("dial_error", null) }
     }
 
     private fun send(env: JSONObject): Boolean {
@@ -248,7 +347,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
     private fun received(env: JSONObject) {
         val type = env.getString("t")
         if (type == "device.revoked") return drop("revoked", "unauthorized")
-        if (type == "http.res" && edgeSync.response(env)) return
+        if (type == "http.res" && (transfers.receive(env) || extensions.receive(env) || edgeSync.response(env))) return
         if (env.optString("sid") != sid || !type.startsWith("ws.")) {
             val event = mapOf("scope" to scope, "kind" to "envelope", "data" to env.toString())
             main.post {
@@ -259,14 +358,18 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         when (type) {
             "ws.opened" -> sendText(edgeJson("t" to "hello", "v" to 1,
                 "token" to binding!!.getString("token"), "device" to binding!!.getJSONObject("device"),
-                "lastSeq" to inbox!!.lastSeq).toString())
+                "lastSeq" to inbox!!.lastSeq, "client" to trace.hello(path)).toString())
             "ws.text" -> readFrame(env.getString("data"))
-            "ws.close" -> drop("closed", when (env.optInt("code")) {
-                4401 -> "unauthorized"
-                4409 -> "replaced"
-                4426 -> "version"
-                else -> null
-            })
+            "ws.close" -> {
+                val code = env.optInt("code")
+                trace.add("ws_close", path, code = code)
+                drop("closed", when (code) {
+                    4401 -> "unauthorized"
+                    4409 -> "replaced"
+                    4426 -> "version"
+                    else -> null
+                })
+            }
         }
     }
 
@@ -282,10 +385,12 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                 if (message.getInt("v") != 1) return drop("version", "version")
                 db.resetIfBehind(message.getLong("seq"))
                 val queued = db.pending()
+                trace.add("online", path, attempt)
                 welcome = raw
                 attempt = 0
                 state("online")
                 frame(raw)
+                tunnel?.negotiate()
                 edgeSync.start(binding!!)
                 for (pending in queued) if (!sendText(pending)) return
                 sendPing()
@@ -340,7 +445,9 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         probe = null
         tunnel?.cancel()
         tunnel = null
-        if (phase == "online") main.post { PaCallRuntime.disconnect() }
+        if (phase == "online") PaCallRuntime.disconnect()
+        extensions.disconnect()
+        transfers.disconnect()
         edgeSync.stop()
         welcome = null
         retryAt = null
@@ -349,10 +456,11 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
     }
 
     private fun drop(error: String, reason: String? = null) {
+        if (reason != null || error != "offline" || lastError != "offline") trace.add(reason ?: error, path, attempt)
         disconnect()
-        lastError = error
         stopReason = reason
         if (reason != null) {
+            lastError = error
             state("stopped")
             if (reason == "unauthorized") {
                 // A revoked device must stop collecting even with no UI attached.
@@ -362,17 +470,28 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
                     close()
                     edge.bindNative(null)
                     vault.clear()
+                    trace.clear()
                     NativeSyncWorker.cancel(app)
                     main.post { PaRuntime.nativeStopped() }
                 }
             }
             return
         }
-        if (error != "offline" && connectivity.activeNetwork != null) {
-            val delay = minOf(30000L, 1000L shl minOf(attempt++, 5))
-            retryAt = System.currentTimeMillis() + delay
-            deadline = serial.schedule({ ensureConnected() }, delay, TimeUnit.MILLISECONDS)
-        }
+        retry(error)
+    }
+
+    private fun retry(error: String) {
+        // A missed network callback must not leave a live process waiting forever.
+        // This timer never wakes a sleeping device and never dials without a route.
+        val offline = error == "offline" || connectivity.activeNetwork == null
+        val delay = if (offline) 30_000L else minOf(30_000L, 1000L shl minOf(attempt++, 5))
+        if (!offline || lastError != "offline") trace.add("retry", attempt = attempt, delay = delay)
+        lastError = if (offline) "offline" else error
+        retryAt = System.currentTimeMillis() + delay
+        deadline = serial.schedule({
+            deadline = null
+            ensureConnected()
+        }, delay, TimeUnit.MILLISECONDS)
         state("waiting")
     }
 
@@ -381,6 +500,8 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
         disconnect()
         inbox?.close()
         inbox = null
+        if (stopReason=="unauthorized")transfers.bind(null)
+        extensions.bind(null)
         binding = null
         foreground = false
     }
@@ -392,7 +513,7 @@ internal class NativeRuntime(private val app: Context, private val edge: EdgeBri
 
     private fun state(value: String = phase) {
         phase = value
-        val path = if (tunnel?.relay == true) "relay" else "lan"
+        val path = this.path
         val event = mapOf("scope" to scope, "kind" to "state", "phase" to phase, "path" to path,
             "attempt" to attempt, "retryAt" to retryAt, "lastError" to lastError,
             "stopReason" to stopReason, "rttMs" to rtt)

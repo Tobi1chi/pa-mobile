@@ -36,7 +36,15 @@ class EdgeBoot : BroadcastReceiver() {
         if (!prefs.getBoolean("paired", false)) return
         if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED)) {
             // Android can defer foreground service launch for a restricted application.
-            runCatching { PaSyncService.start(context) }
+            val native = prefs.contains("native")
+            if (native) {
+                NativeSyncWorker.schedule(context)
+                val origin = if (intent.action == Intent.ACTION_BOOT_COMPLETED) "boot" else "upgrade"
+                PaRuntime.runtime(context).trace.add(origin)
+            }
+            runCatching { PaSyncService.start(context) }.onFailure {
+                if (native) PaRuntime.runtime(context).trace.add("service_denied")
+            }
         }
     }
 }

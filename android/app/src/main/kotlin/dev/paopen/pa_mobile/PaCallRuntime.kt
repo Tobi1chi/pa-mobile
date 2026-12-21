@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
@@ -22,12 +24,13 @@ object PaCallRuntime {
     private lateinit var app: Context
     private lateinit var channel: MethodChannel
     private val main = Handler(Looper.getMainLooper())
-    private var call: VoicePeer? = null
-    private val factory by lazy {
+    @Volatile private var call: VoicePeer? = null
+    internal val factory by lazy {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
         PeerConnectionFactory.builder().createPeerConnectionFactory()
     }
 
+    fun prepare(context: Context) { app = context.applicationContext }
     fun register(context: Context, messenger: BinaryMessenger) {
         app = context.applicationContext
         channel = MethodChannel(messenger, "dev.paopen.pa_mobile/call")
@@ -72,18 +75,24 @@ object PaCallRuntime {
             "rtc.ice_servers" -> peer.offer(envelope.optJSONArray("iceServers") ?: JSONArray())
             "rtc.answer" -> peer.answer(envelope.getString("sdp"))
             "rtc.ice" -> peer.ice(IceCandidate(envelope.optString("sdpMid"), envelope.optInt("sdpMLineIndex"), envelope.getString("candidate")))
-            "rtc.close" -> peer.end()
+            "rtc.close" -> peer.end(reason = "rtc_close", signal = false)
             else -> return false
         }
         return true
     }
 
     val activeId get() = call?.id
-    fun disconnect() { call?.end("通话连接已断开", signal = false) }
-    fun hangup(id: String?) {
+    fun disconnect() {
+        val peer = call ?: return
+        main.post { peer.end("主机连接已断开", reason = "tunnel", signal = false) }
+    }
+    fun serviceDenied(id: String, notice: String) {
+        call?.takeIf { it.id == id }?.end(notice, reason = "service_denied")
+    }
+    fun hangup(id: String?, reason: String = "local") {
         call?.takeIf { it.id == id }?.let {
             it.control("""{"type":"hangup"}""")
-            it.end()
+            it.end(reason = reason)
         }
     }
 
@@ -93,6 +102,13 @@ object PaCallRuntime {
         private var muted = false
         private var speaker = true
         private var connectedAt: Long? = null
+        private var voiceState = "idle"
+        private var disconnected = false
+        private var errorNotice: String? = null
+        private val began = SystemClock.elapsedRealtime()
+        private fun log(event: String) {
+            Log.i("PaVoice", "$event phase=$phase elapsedMs=${SystemClock.elapsedRealtime() - began}")
+        }
         private var pc: PeerConnection? = null
         private var data: DataChannel? = null
         private var source: AudioSource? = null
@@ -103,9 +119,10 @@ object PaCallRuntime {
         private val audio = app.getSystemService(AudioManager::class.java)
         private val oldMode = audio.mode
         private val oldSpeaker = audio.isSpeakerphoneOn
-        private val timeout = Runnable { if (call === this) end("语音连接超时") }
+        private val timeout = Runnable { end("语音连接超时", reason = "join_timeout") }
+        private val reconnectTimeout = Runnable { end("通话重连超时", reason = "rtc_timeout") }
         private val focus = AudioManager.OnAudioFocusChangeListener { change ->
-            if (change == AudioManager.AUDIOFOCUS_LOSS) post { end("音频已被其他应用接管") }
+            if (change == AudioManager.AUDIOFOCUS_LOSS) post { end("音频已被其他应用接管", reason = "audio_focus") }
         }
         private fun post(block: () -> Unit) { main.post { if (call === this) block() } }
 
@@ -124,6 +141,7 @@ object PaCallRuntime {
             }
         }
         fun start() {
+            log("start")
             emit()
             main.postDelayed(timeout, 25000)
             send?.invoke(JSONObject().put("t", "rtc.ice_servers").put("id", id))
@@ -189,19 +207,33 @@ object PaCallRuntime {
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = post {
             when (state) {
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                    phase = "reconnecting"
-                    emit()
-                    main.postDelayed(timeout, 12000)
+                    disconnected = true
+                    main.postDelayed(reconnectTimeout, 12000)
+                    updatePhase()
                 }
-                PeerConnection.PeerConnectionState.CONNECTED -> if (connectedAt != null) live()
-                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> end("通话连接已断开")
+                PeerConnection.PeerConnectionState.CONNECTED -> {
+                    disconnected = false
+                    main.removeCallbacks(reconnectTimeout)
+                    updatePhase()
+                }
+                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED ->
+                    end("通话连接已断开", reason = "rtc_failed")
                 else -> Unit
             }
         }
-        private fun live() {
-            main.removeCallbacks(timeout)
-            if (connectedAt == null) connectedAt = System.currentTimeMillis()
-            phase = "live"
+        // hello.ok attaches the peer. The provider may still fail before state.live.
+        private fun updatePhase() {
+            val next = when {
+                disconnected || voiceState == "reconnecting" -> "reconnecting"
+                voiceState == "live" -> "live"
+                else -> "connecting"
+            }
+            if (next == "live" && connectedAt == null) {
+                main.removeCallbacks(timeout)
+                connectedAt = System.currentTimeMillis()
+            }
+            if (next != phase) log("to_$next")
+            phase = next
             emit()
         }
 
@@ -227,19 +259,40 @@ object PaCallRuntime {
             post {
                 val obj = JSONObject(text)
                 val key = when (val kind = obj.optString("type")) {
-                    "state" -> if (obj.optString("connection") == "ended") return@post end() else kind
-                    "welcome", "hello.ok" -> "welcome"
+                    "state" -> {
+                        val next = obj.optString("connection")
+                        if (next == "ended") return@post end(reason = "state_ended")
+                        if (next == "live" && voiceState != next) {
+                            errorNotice = null
+                            controls.remove("notice")
+                        }
+                        if (next.isNotEmpty()) voiceState = next
+                        kind
+                    }
+                    "welcome", "hello.ok" -> {
+                        log("hello")
+                        "welcome"
+                    }
                     "caption", "transcript" -> "caption:" + obj.optString("role")
                     "task" -> "task:" + obj.optJSONObject("task")?.optString("id")
-                    "notice" -> kind
+                    "notice" -> {
+                        val level = obj.optString("level")
+                        if (level == "error" || (level == "warn" && connectedAt == null && errorNotice == null)) {
+                            errorNotice = obj.optString("text").ifBlank { null }
+                            log("voice_$level")
+                        }
+                        kind
+                    }
                     else -> return@post
                 }
                 controls.remove(key)
                 controls[key] = text
-                if (key == "welcome") live() else emit()
+                if (key == "state") updatePhase() else emit()
             }
         }
-        override fun onStateChange() = post { if (data?.state() == DataChannel.State.CLOSED) end() }
+        override fun onStateChange() {
+            if (data?.state() == DataChannel.State.CLOSED) post { end(reason = "channel_closed") }
+        }
         override fun onBufferedAmountChange(previous: Long) {}
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
@@ -251,10 +304,21 @@ object PaCallRuntime {
         override fun onDataChannel(channel: DataChannel) {}
         override fun onRenegotiationNeeded() {}
 
-        fun end(notice: String? = null, signal: Boolean = true) {
+        fun end(notice: String? = null, reason: String = "setup", signal: Boolean = true) {
             if (call !== this) return
             call = null
+            log("end=$reason")
+            val message = when {
+                reason == "local" -> null
+                errorNotice != null -> errorNotice
+                notice != null -> notice
+                reason == "service" -> "手机通话服务已停止"
+                connectedAt == null -> "语音尚未接通，连接已关闭"
+                reason == "channel_closed" -> "语音通道已断开"
+                else -> null
+            }
             main.removeCallbacks(timeout)
+            main.removeCallbacks(reconnectTimeout)
             track?.setEnabled(false)
             data?.unregisterObserver()
             data?.close()
@@ -268,7 +332,7 @@ object PaCallRuntime {
             app.stopService(Intent(app, PaCallService::class.java))
             phase = "ended"
             controls.clear()
-            emit(notice)
+            emit(message)
             if (signal) send?.invoke(JSONObject().put("t", "rtc.close").put("sessionId", id))
         }
     }
@@ -300,13 +364,23 @@ class PaCallService : Service() {
         val open = PendingIntent.getActivity(this, 22, Intent(this, MainActivity::class.java), immutable)
         val stop = PendingIntent.getService(this, 23, Intent(this, PaCallService::class.java)
             .setAction("end").setData(android.net.Uri.fromParts("pa-call", id, null)).putExtra("id", id), immutable)
-        startForeground(-2, builder.setContentTitle("PA 语音通话").setSmallIcon(android.R.drawable.stat_sys_phone_call)
+        val notification = builder.setContentTitle("PA 语音通话").setSmallIcon(android.R.drawable.stat_sys_phone_call)
             .setContentIntent(open).addAction(android.R.drawable.ic_menu_close_clear_cancel, "挂断", stop)
-            .setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+            .setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
+        // Promotion runs later than the startForegroundService call, after a possible screen lock.
+        try {
+            startForeground(-2, notification)
+        } catch (_: SecurityException) {
+            PaCallRuntime.serviceDenied(id, "请返回前台并检查麦克风权限")
+            stopSelf(startId)
+        } catch (_: IllegalStateException) {
+            PaCallRuntime.serviceDenied(id, "请返回前台后重试")
+            stopSelf(startId)
+        }
         return START_NOT_STICKY
     }
     override fun onDestroy() {
-        PaCallRuntime.hangup(ownedId)
+        PaCallRuntime.hangup(ownedId, reason = "service")
         super.onDestroy()
     }
 }

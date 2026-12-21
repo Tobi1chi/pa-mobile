@@ -169,7 +169,8 @@ class UnknownFrame extends Frame {
 // App -> host ---------------------------------------------------------------
 
 class HelloFrame extends Frame {
-  const HelloFrame({required this.token, required this.device, required this.lastSeq, this.v = protocolVersion});
+  const HelloFrame({required this.token, required this.device, required this.lastSeq, this.v = protocolVersion, this.client});
+  final Map<String, dynamic>? client;
   final int v;
   final String token;
   final DeviceInfo device;
@@ -178,12 +179,14 @@ class HelloFrame extends Frame {
   String get type => 'hello';
   @override
   Map<String, dynamic> toJson() =>
-      {'t': type, 'v': v, 'token': token, 'device': device.toJson(), 'lastSeq': lastSeq};
+      {'t': type, 'v': v, 'token': token, 'device': device.toJson(), 'lastSeq': lastSeq,
+        if (client != null) 'client': client};
   factory HelloFrame.fromJson(Map<String, dynamic> j) => HelloFrame(
         v: _int(j, 'v'),
         token: _str(j, 'token'),
         device: DeviceInfo.fromJson(_map(j, 'device')),
         lastSeq: (j['lastSeq'] as num?)?.toInt() ?? 0,
+        client: j['client'] as Map<String, dynamic>?,
       );
 }
 

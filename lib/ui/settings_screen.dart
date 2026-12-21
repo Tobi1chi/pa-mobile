@@ -13,6 +13,7 @@ import '../net/connection.dart';
 import '../state/pa_controller.dart';
 import 'app.dart';
 import 'edge_screen.dart';
+import 'transfers_screen.dart';
 import 'format.dart';
 import 'memory_screen.dart';
 import 'menu_sheet.dart';
@@ -100,6 +101,13 @@ class SettingsHomeScreen extends StatelessWidget {
                 ),
             ]),
             RowGroup(children: [
+              if (remote && c.nativeActive)
+                PaRow(
+                  title: '文件传输',
+                  disc: (PaIcons.file, Disc.grey),
+                  subtitle: '传输进度、设备连接与授权',
+                  onTap: () => pushPage(context, const TransfersScreen()),
+                ),
               if (android && remote)
                 PaRow(
                   title: '感知与自动化',

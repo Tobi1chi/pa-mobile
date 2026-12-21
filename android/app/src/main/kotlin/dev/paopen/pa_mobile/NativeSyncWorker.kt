@@ -28,6 +28,7 @@ class NativeSyncWorker(context: Context, parameters: WorkerParameters) : Worker(
             finished.countDown()
         }
         val done = finished.await(50, TimeUnit.SECONDS) && success
+        PaRuntime.runtime(app).trace.add(if (done) "worker_done" else "worker_retry", delay = System.currentTimeMillis() - start)
         val endCharge = battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         prefs.edit().putLong("workerStart", start)
             .putLong("workerDelayMs", (start - prefs.getLong("workerStart", start) - 900000L).coerceAtLeast(0))

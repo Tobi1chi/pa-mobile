@@ -326,18 +326,28 @@ internal class EdgeNode(
             val envelope = commands.getJSONObject(i)
             val id = envelope.getString("id")
             val expires = envelope.getLong("expiresAt")
-            if (!queue.claim(id,expires)) continue
-            val version = epoch
-            val result = try {
-                check(expires > System.currentTimeMillis()) { "expired" }
-                val value = command(envelope.getJSONObject("request"),false)
-                edgeJson("id" to id,"ok" to true,"value" to value)
-            } catch (e: Exception) {
-                val error = edgeError(e)
-                lastError = error
-                queue.failure(id,error)
+            val receivedAt = response.optLong("receivedAt", System.currentTimeMillis())
+            if (!queue.claim(id,expires,receivedAt)) continue
+            try {
+                val start = System.currentTimeMillis()
+                val version = epoch
+                val result = try {
+                    check(expires > start) { "expired" }
+                    val value = command(envelope.getJSONObject("request"),false)
+                    edgeJson("id" to id,"ok" to true,"value" to value)
+                } catch (e: Exception) {
+                    val error = edgeError(e)
+                    lastError = error
+                    queue.failure(id,error)
+                }
+                result.put("receivedAt", receivedAt)
+                if (start < expires) result.put("startedAt", start)
+                result.put("finishedAt", System.currentTimeMillis())
+                synchronized(this) { if (!closed && version == epoch) queue.finish(id,result) }
+            } finally {
+                queue.release(id)
+                if (!closed) dirty()
             }
-            if (version == epoch) queue.finish(id,result)
         }
         return queue.pending() > 0
     }

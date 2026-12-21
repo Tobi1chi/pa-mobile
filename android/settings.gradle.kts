@@ -26,3 +26,4 @@ plugins {
 
 include(":app")
 include(":sense-runtime")
+include(":hub-sdk", ":hub-example")

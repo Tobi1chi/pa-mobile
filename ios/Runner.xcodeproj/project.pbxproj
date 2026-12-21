@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		504148554200000000000010 /* HubWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000000; };
+		504148554200000000000011 /* HubPeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000001; };
+		504148554200000000000012 /* HubFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000002; };
+		504148554200000000000013 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504148554200000000000003; };
+		504148554200000000000014 = {isa = PBXBuildFile; fileRef = 504148554200000000000004; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5041534F554E440000000061 /* PaPackSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5041534F554E440000000060 /* PaPackSound.swift */; };
 		5041534F554E440000000051 /* pa_purr.wav in Resources */ = {isa = PBXBuildFile; fileRef = 5041534F554E440000000050 /* pa_purr.wav */; };
 		5041534F554E440000000041 /* pa_xylophone.wav in Resources */ = {isa = PBXBuildFile; fileRef = 5041534F554E440000000040 /* pa_xylophone.wav */; };
@@ -31,6 +36,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		504148554200000000000022 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = 504148554200000000000020; remoteInfo = HubShare; };
 		331C8085294A63A400263BE5 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
@@ -41,6 +47,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		504148554200000000000024 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (504148554200000000000014,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -54,6 +61,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		504148554200000000000000 /* HubWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubWire.swift; sourceTree = "<group>"; };
+		504148554200000000000001 /* HubPeer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPeer.swift; sourceTree = "<group>"; };
+		504148554200000000000002 /* HubFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubFiles.swift; sourceTree = "<group>"; };
+		504148554200000000000003 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+        504148554200000000000004 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HubShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        504148554200000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        504148554200000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HubShare.entitlements; sourceTree = "<group>"; };
 		5041534F554E440000000060 /* PaPackSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PaPackSound.swift"; sourceTree = "<group>"; };
 		5041534F554E440000000050 /* pa_purr.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "../../android/app/src/main/res/raw/pa_purr.wav"; sourceTree = "<group>"; };
 		5041534F554E440000000040 /* pa_xylophone.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "../../android/app/src/main/res/raw/pa_xylophone.wav"; sourceTree = "<group>"; };
@@ -97,6 +111,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		504148554200000000000007 = {isa = PBXGroup; children = (504148554200000000000003,504148554200000000000005,504148554200000000000006,); path = HubShare; sourceTree = "<group>"; };
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -122,6 +137,7 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				504148554200000000000007 /* HubShare */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 			);
@@ -131,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				504148554200000000000004 /* HubShare.appex */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -154,6 +171,9 @@
 				5041534F554E440000000020 /* pa_bell.wav */,
 				5041534F554E440000000010 /* pa_alarm.wav */,
 				50414E415449564500000020 /* PaTransport.swift */,
+				504148554200000000000000 /* HubWire.swift */,
+				504148554200000000000001 /* HubPeer.swift */,
+				504148554200000000000002 /* HubFiles.swift */,
 				50414E415449564500000030 /* PaRuntime.swift */,
 				50414E415449564500000040 /* PaIncomingCalls.swift */,
 				50414E415449564500000050 /* PaCallRuntime.swift */,
@@ -167,6 +187,17 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		504148554200000000000020 /* HubShare */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 504148554200000000000025;
+            buildPhases = (504148554200000000000021,);
+            buildRules = ();
+            dependencies = ();
+            name = HubShare;
+            productName = HubShare;
+            productReference = 504148554200000000000004;
+            productType = "com.apple.product-type.app-extension";
+        };
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -193,13 +224,15 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				504148554200000000000024 /* Embed App Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-			);
-			name = Runner;
+                504148554200000000000023,
+            );
+            name = Runner;
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
 			);
@@ -244,6 +277,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				504148554200000000000020 /* HubShare */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -310,6 +344,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		504148554200000000000021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (504148554200000000000013,); runOnlyForDeploymentPostprocessing = 0; };
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -326,6 +361,9 @@
 				50414E415449564500000011 /* PaInbox.swift in Sources */,
 				5041534F554E440000000061 /* PaPackSound.swift in Sources */,
 				50414E415449564500000021 /* PaTransport.swift in Sources */,
+				504148554200000000000010 /* HubWire.swift in Sources */,
+				504148554200000000000011 /* HubPeer.swift in Sources */,
+				504148554200000000000012 /* HubFiles.swift in Sources */,
 				50414E415449564500000031 /* PaRuntime.swift in Sources */,
 				50414E415449564500000041 /* PaIncomingCalls.swift in Sources */,
 				50414E415449564500000051 /* PaCallRuntime.swift in Sources */,
@@ -338,6 +376,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		504148554200000000000023 = {isa = PBXTargetDependency; target = 504148554200000000000020; targetProxy = 504148554200000000000022; };
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -365,6 +404,60 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		504148554200000000000026 = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = HubShare/HubShare.entitlements;
+                CODE_SIGN_STYLE = Automatic;
+                DEVELOPMENT_TEAM = XQ7H87XDNV;
+                INFOPLIST_FILE = HubShare/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                PRODUCT_BUNDLE_IDENTIFIER = dev.paopen.paMobile.HubShare;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+		504148554200000000000027 = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = HubShare/HubShare.entitlements;
+                CODE_SIGN_STYLE = Automatic;
+                DEVELOPMENT_TEAM = XQ7H87XDNV;
+                INFOPLIST_FILE = HubShare/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                PRODUCT_BUNDLE_IDENTIFIER = dev.paopen.paMobile.HubShare;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Profile;
+        };
+		504148554200000000000028 = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = HubShare/HubShare.entitlements;
+                CODE_SIGN_STYLE = Automatic;
+                DEVELOPMENT_TEAM = XQ7H87XDNV;
+                INFOPLIST_FILE = HubShare/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                PRODUCT_BUNDLE_IDENTIFIER = dev.paopen.paMobile.HubShare;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -651,6 +744,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		504148554200000000000025 = {isa = XCConfigurationList; buildConfigurations = (504148554200000000000026,504148554200000000000027,504148554200000000000028,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

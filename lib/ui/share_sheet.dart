@@ -74,11 +74,15 @@ class _ShareSheetState extends State<ShareSheet> {
     return parts.join('\n\n');
   }
 
-  Future<void> _send() async {
+  Future<void> _send({bool inbox = false}) async {
     final c = PaScope.read(context);
     setState(() => _sending = true);
     try {
-      await c.sendMessage(_compose(), files: _files);
+      if (inbox) {
+        await c.queueFiles(_files);
+      } else {
+        await c.sendMessage(_compose(), files: _files);
+      }
       if (!mounted) return;
       Navigator.pop(context);
       if (widget.external) await c.backToShareSource();
@@ -173,6 +177,10 @@ class _ShareSheetState extends State<ShareSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (_files.isNotEmpty && c.nativeActive) ...[
+                  PaButton('只保存到电脑', onTap: _sending ? null : () => _send(inbox: true)),
+                  const SizedBox(height: 8),
+                ],
                 PaButton(
                   '发送',
                   kind: BtnKind.primary,

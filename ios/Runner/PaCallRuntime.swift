@@ -11,7 +11,7 @@ final class PaCallRuntime {
   var active: Bool { peer != nil }
   private var peer: PaVoicePeer?
   private var channel: FlutterMethodChannel?
-  private lazy var factory: RTCPeerConnectionFactory = {
+  let factory: RTCPeerConnectionFactory = {
     RTCInitializeSSL()
     return RTCPeerConnectionFactory()
   }()
@@ -77,10 +77,13 @@ final class PaCallRuntime {
     }
     return true
   }
-  func disconnect() { peer?.end("通话连接已断开", signalClose: false) }
+  func disconnect(sessionID: String? = nil) {
+    if let sessionID, sessionID != peer?.id { return }
+    peer?.end("主机连接已断开", signalClose: false)
+  }
   func hangup() {
     peer?.control(#"{"type":"hangup"}"#)
-    peer?.end()
+    peer?.end(local: true)
   }
 }
 
@@ -96,6 +99,10 @@ private final class PaVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataCha
   private var mic: RTCAudioTrack?
   private var connectedAt: Int64?
   private var phase = "connecting"
+  private var voiceState = "idle"
+  private var disconnected = false
+  private var reconnectTimer: Timer?
+  private var errorNotice: String?
   private var speaker = true
   private var muted = false
   private var controls: [(String, String)] = []
@@ -207,20 +214,31 @@ private final class PaVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataCha
       guard let self, self.pc === peerConnection else { return }
       switch newState {
       case .disconnected:
-        self.phase = "reconnecting"
-        self.state?(self.snapshot())
-        self.deadline(12)
+        self.disconnected = true
+        self.reconnectTimer?.invalidate()
+        self.reconnectTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: false) { [weak self] _ in
+          self?.end("通话重连超时")
+        }
+        self.updatePhase()
       case .connected, .completed:
-        if self.connectedAt != nil { self.live() }
+        self.disconnected = false
+        self.reconnectTimer?.invalidate()
+        self.updatePhase()
       case .failed, .closed: self.end("通话连接已断开")
       default: break
       }
     }
   }
-  private func live() {
-    timer?.invalidate()
-    phase = "live"
-    if connectedAt == nil { connectedAt = Int64(Date().timeIntervalSince1970 * 1000) }
+  private func updatePhase() {
+    if disconnected || voiceState == "reconnecting" {
+      phase = "reconnecting"
+    } else if voiceState == "live" {
+      timer?.invalidate()
+      phase = "live"
+      if connectedAt == nil { connectedAt = Int64(Date().timeIntervalSince1970 * 1000) }
+    } else {
+      phase = "connecting"
+    }
     state?(snapshot())
   }
 
@@ -256,18 +274,30 @@ private final class PaVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataCha
       case "caption", "transcript": key = "caption:" + (obj["role"] as? String ?? "")
       case "task": key = "task:" + ((obj["task"] as? [String: Any])?["id"] as? String ?? "")
       case "state":
-        if obj["connection"] as? String == "ended" { return self.end() }
-      case "notice": break
+        if let connection = obj["connection"] as? String {
+          if connection == "ended" { return self.end() }
+          if connection == "live", self.voiceState != connection {
+            self.errorNotice = nil
+            self.controls.removeAll { $0.0 == "notice" }
+          }
+          self.voiceState = connection
+        }
+      case "notice":
+        let level = obj["level"] as? String
+        if level == "error" || (level == "warn" && self.connectedAt == nil && self.errorNotice == nil) {
+          self.errorNotice = obj["text"] as? String
+        }
       default: return
       }
       self.controls.removeAll { $0.0 == key }
       self.controls.append((key, text))
-      if key == "welcome" { self.live() } else { self.state?(self.snapshot()) }
+      if key == "state" { self.updatePhase() } else { self.state?(self.snapshot()) }
     }
   }
   func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
+    guard dataChannel.readyState == .closed else { return }
     DispatchQueue.main.async { [weak self] in
-      if self?.channel === dataChannel, dataChannel.readyState == .closed { self?.end() }
+      if self?.channel === dataChannel { self?.end("语音通道已断开") }
     }
   }
   func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
@@ -278,9 +308,11 @@ private final class PaVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataCha
   func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
   func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
 
-  func end(_ notice: String? = nil, signalClose: Bool = true) {
+  func end(_ notice: String? = nil, signalClose: Bool = true, local: Bool = false) {
     guard phase != "ended" else { return }
+    let message = errorNotice ?? notice ?? (connectedAt == nil ? "语音尚未接通，连接已关闭" : nil)
     timer?.invalidate()
+    reconnectTimer?.invalidate()
     mic?.isEnabled = false
     channel?.delegate = nil
     channel?.close()
@@ -292,7 +324,7 @@ private final class PaVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataCha
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     phase = "ended"
     controls.removeAll()
-    state?(snapshot(notice))
+    state?(snapshot(local ? nil : message))
     if signalClose { signal?(["t": "rtc.close", "sessionId": id]) }
     finished?()
   }

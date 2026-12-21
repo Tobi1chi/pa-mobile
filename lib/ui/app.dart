@@ -74,6 +74,7 @@ class _PaAppState extends State<PaApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<UiEvent>? _sub;
   String? _openCallKey;
+  GlobalKey? _callNotice;
   CallSessionController? _activeCall;
   bool _callMinimized = false;
   NativeCalls? _calls;
@@ -149,7 +150,12 @@ class _PaAppState extends State<PaApp> {
       final notice = snapshot?.notice;
       _teardownCall();
       if (notice != null) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text(notice)));
+        _callNotice = GlobalKey();
+        _messenger.currentState?.showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+          content: Text(notice, key: _callNotice),
+        ));
       }
     }
   }
@@ -200,6 +206,8 @@ class _PaAppState extends State<PaApp> {
   }
 
   CallSessionController _showCall(CallMediaPort port) {
+    if (_callNotice?.currentContext != null) _messenger.currentState?.removeCurrentSnackBar();
+    _callNotice = null;
     final session = CallSessionController(
       port,
       agentName: widget.controller.agentName,

@@ -21,6 +21,13 @@ String formatCallClock(Duration d) {
   return '$mins:$secs';
 }
 
+String _callStatus(CallPhase phase, Duration elapsed) => switch (phase) {
+  CallPhase.live => formatCallClock(elapsed),
+  CallPhase.reconnecting => '重连中…',
+  CallPhase.ended => '已挂断',
+  _ => '接通中…',
+};
+
 class NativeCallScreen extends StatefulWidget {
   const NativeCallScreen({
     super.key,
@@ -144,12 +151,7 @@ class _NativeCallScreenState extends State<NativeCallScreen> with SingleTickerPr
                 ValueListenableBuilder<Duration>(
                   valueListenable: widget.session.elapsed,
                   builder: (_, elapsed, _) {
-                    final suffix = switch (snap.phase) {
-                      CallPhase.live => formatCallClock(elapsed),
-                      CallPhase.reconnecting => '重连中…',
-                      CallPhase.ended => '已挂断',
-                      _ => '接通中…',
-                    };
+                    final suffix = _callStatus(snap.phase, elapsed);
                     return Text(
                       '${widget.session.agentName} · $suffix',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: t.text2),
@@ -477,10 +479,10 @@ class ActiveCallPill extends StatelessWidget {
             children: [
               Container(width: 8, height: 8, decoration: BoxDecoration(color: t.green, shape: BoxShape.circle)),
               const SizedBox(width: 8),
-              ValueListenableBuilder<Duration>(
-                valueListenable: session.elapsed,
-                builder: (_, elapsed, _) => Text(
-                  '${session.agentName} · ${formatCallClock(elapsed)}',
+              ListenableBuilder(
+                listenable: Listenable.merge([session, session.elapsed]),
+                builder: (_, _) => Text(
+                  '${session.agentName} · ${_callStatus(session.snapshot.phase, session.elapsed.value)}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

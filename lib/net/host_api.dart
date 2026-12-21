@@ -140,14 +140,26 @@ class HostApi {
   }
 
   Future<Uint8List> downloadViaTunnel(RemoteTunnel tunnel, String pathWithQuery, String token) async {
-    final res = await tunnel.request(
-      'GET',
-      pathWithQuery,
-      headers: authHeaders(token),
-      timeout: const Duration(seconds: 60),
-    );
-    if (res.status != 200) throw HostApiException(res.status);
-    return res.body;
+    final buffer = BytesBuilder(copy: false);
+    final ranged = pathWithQuery.startsWith('/pa-app/files/');
+    int? total;
+    do {
+      final at = buffer.length;
+      final res = await tunnel.request('GET', pathWithQuery, headers: {
+        ...authHeaders(token),
+        if (ranged) 'Range': 'bytes=$at-${at + 262143}',
+      }, timeout: const Duration(seconds: 60));
+      if (res.status == 200 && at == 0) return res.body;
+      if (res.status != 206) throw HostApiException(res.status);
+      final range = res.headers['content-range'] ?? '';
+      total ??= int.tryParse(range.split('/').last);
+      if (total == null || res.body.isEmpty ||
+          range != 'bytes $at-${at + res.body.length - 1}/$total') {
+        throw const HostApiException(416);
+      }
+      buffer.add(res.body);
+    } while (buffer.length < total);
+    return buffer.takeBytes();
   }
 
   Map<String, String> authHeaders(String token) => {'Authorization': 'Bearer $token'};

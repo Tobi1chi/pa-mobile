@@ -23,8 +23,8 @@ internal class NativeTunnel(
     val relay: Boolean,
     private val queue: Executor,
     private val opened: () -> Unit,
-    private val received: (JSONObject) -> Unit,
-    private val failed: () -> Unit,
+    private val received: (ByteArray) -> Unit,
+    private val failed: (String, Int?) -> Unit,
 ) : WebSocketListener() {
     private val remote = binding.getJSONObject("remote")
     private val noise = NativeNoise(
@@ -57,7 +57,7 @@ internal class NativeTunnel(
     private fun dispatch(socket: WebSocket, fn: () -> Unit) {
         queue.execute {
             if (socket !== this.socket) return@execute
-            try { fn() } catch (_: Exception) { failed() }
+            try { fn() } catch (_: Exception) { failed(if (ready) "frame_error" else "handshake_error", null) }
         }
     }
 
@@ -82,7 +82,7 @@ internal class NativeTunnel(
 
     private fun read(bytes: ByteArray) {
         if (ready) {
-            received(JSONObject(String(noise.decrypt(bytes), Charsets.UTF_8)))
+            received(noise.decrypt(bytes))
         } else {
             noise.finish(bytes)
             ready = true
@@ -96,16 +96,26 @@ internal class NativeTunnel(
             else ws.send(bytes.toByteString()))
     }
 
-    fun send(envelope: JSONObject) = write(noise.encrypt(envelope.toString().toByteArray()))
+    fun send(bytes: ByteArray) = write(noise.encrypt(bytes))
 
     fun cancel() {
         socket?.cancel()
         socket = null
     }
 
-    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch(webSocket, failed)
-    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = dispatch(webSocket, failed)
-    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch(webSocket, failed)
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch(webSocket) {
+        val kind = when (t) {
+            is java.net.UnknownHostException -> "dns_error"
+            is java.net.SocketTimeoutException -> "socket_timeout"
+            is javax.net.ssl.SSLException -> "tls_error"
+            else -> "socket_error"
+        }
+        failed(kind, response?.code)
+    }
+    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
+        dispatch(webSocket) { failed("socket_close", code) }
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+        dispatch(webSocket) { failed("socket_close", code) }
 
     private class LanCertificate(private val fingerprint: String) : X509TrustManager {
         fun matches(cert: X509Certificate) = cert.encoded.toByteString().sha256().hex().equals(fingerprint, true)

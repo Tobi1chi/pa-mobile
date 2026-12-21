@@ -44,6 +44,11 @@ class PaRemoteCallMediaPort implements CallMediaPort {
   StreamSubscription<void>? _tunnelCloseSub;
   Timer? _statsTimer;
   Timer? _joinTimer;
+  Timer? _reconnectTimer;
+  bool get _finished => _disposed || _hangingUp || _current.phase == CallPhase.ended;
+  bool _transportLost = false;
+  CallPhase _voicePhase = CallPhase.connecting;
+  String? _voiceError;
   String? _sessionId;
 
   CallMediaSnapshot _current = const CallMediaSnapshot(phase: CallPhase.idle);
@@ -58,7 +63,11 @@ class PaRemoteCallMediaPort implements CallMediaPort {
   CallMediaSnapshot get current => _current;
 
   void _emit(CallMediaSnapshot next) {
-    if (_disposed) return;
+    if (_disposed || _current.phase == CallPhase.ended) return;
+    if (next.phase == CallPhase.ended) {
+      _joinTimer?.cancel();
+      _reconnectTimer?.cancel();
+    }
     _current = next;
     _snapCtrl.add(next);
   }
@@ -67,6 +76,11 @@ class PaRemoteCallMediaPort implements CallMediaPort {
     if (_renderersReady) return;
     await _remoteRenderer.initialize();
     await _localRenderer.initialize();
+    if (_disposed) {
+      await _remoteRenderer.dispose();
+      await _localRenderer.dispose();
+      return;
+    }
     _renderersReady = true;
   }
 
@@ -75,21 +89,19 @@ class PaRemoteCallMediaPort implements CallMediaPort {
     _emit(CallMediaSnapshot(
       phase: CallPhase.connecting,
       videoEnabled: withVideo,
-      notice: '正在建立 WebRTC Opus 加密通话…',
     ));
 
     try {
       await _ensureRenderers();
+      if (_finished) return;
       final tunnel = await tunnelProvider();
+      if (_finished) return;
+      if (tunnel.isClosed) return _end('主机连接已断开');
       _tunnel = tunnel;
-      await _tunnelCloseSub?.cancel();
-      _tunnelCloseSub = tunnel.onClosed.listen((_) {
-        if (!_disposed && _current.phase != CallPhase.ended) {
-          _emit(_current.copyWith(phase: CallPhase.reconnecting, notice: '远程隧道断开，正在尝试续接…'));
-        }
-      });
+      _tunnelCloseSub = tunnel.onClosed.listen((_) => _end('主机连接已断开'));
 
       final iceServers = await tunnel.fetchIceServers();
+      if (_finished) return;
       final pc = await createPeerConnection({
         'iceServers': iceServers.isEmpty
             ? [
@@ -97,6 +109,7 @@ class PaRemoteCallMediaPort implements CallMediaPort {
               ]
             : iceServers.map((s) => s.toWebRtcMap()).toList(),
       });
+      if (_finished) return await pc.dispose();
       _pc = pc;
 
       final local = await navigator.mediaDevices.getUserMedia({
@@ -109,9 +122,16 @@ class PaRemoteCallMediaPort implements CallMediaPort {
             ? {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24}
             : false,
       });
+      if (_finished) {
+        for (final track in local.getTracks()) {
+          await track.stop();
+        }
+        return await local.dispose();
+      }
       _localStream = local;
       for (final track in local.getTracks()) {
         await pc.addTrack(track, local);
+        if (_finished) return;
       }
       if (withVideo && local.getVideoTracks().isNotEmpty) {
         _localRenderer.srcObject = local;
@@ -122,6 +142,7 @@ class PaRemoteCallMediaPort implements CallMediaPort {
         await Helper.setSpeakerphoneOn(_current.speakerphone);
       } catch (_) {}
 
+      if (_finished) return;
       final sessionId = 'voice-${uuidV4()}';
       _sessionId = sessionId;
 
@@ -145,25 +166,33 @@ class PaRemoteCallMediaPort implements CallMediaPort {
       };
 
       pc.onConnectionState = (RTCPeerConnectionState state) {
-        if (_disposed || _hangingUp) return;
+        if (_finished) return;
         switch (state) {
           case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
-            if (_current.resumeToken != null) {
-              _emit(_current.copyWith(phase: CallPhase.live, clearNotice: true));
-            }
+            _reconnectTimer?.cancel();
+            _transportLost = false;
+            if (_voicePhase == CallPhase.live) _joinTimer?.cancel();
+            _emit(_current.copyWith(phase: _voicePhase));
             _startAudioStatsLoop();
           case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-            _emit(_current.copyWith(phase: CallPhase.reconnecting, notice: '网络抖动，正在重连…'));
+            _reconnectTimer?.cancel();
+            _reconnectTimer = Timer(const Duration(seconds: 12), () => _end('通话重连超时'));
+            _transportLost = true;
+            _emit(_current.copyWith(phase: CallPhase.reconnecting));
           case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
-            _emit(_current.copyWith(phase: CallPhase.ended, notice: '通话连接已断开'));
+            _end('通话连接已断开');
           default:
             break;
         }
       };
 
       final dc = await pc.createDataChannel('pa-voice-ctrl', RTCDataChannelInit());
+      if (_finished) return await dc.close();
       _ctrlDc = dc;
+      dc.onDataChannelState = (state) {
+        if (state == RTCDataChannelState.RTCDataChannelClosed) _end('语音通道已断开');
+      };
       dc.onMessage = (RTCDataChannelMessage msg) {
         if (!msg.isBinary) _handleControlMessage(msg.text);
       };
@@ -173,9 +202,11 @@ class PaRemoteCallMediaPort implements CallMediaPort {
       });
 
       final offer = await pc.createOffer();
+      if (_finished) return;
       await pc.setLocalDescription(offer);
+      if (_finished) return;
       final ticket = await ticketProvider(callKey);
-      if (_disposed || tunnel.isClosed) return;
+      if (_finished || tunnel.isClosed) return;
       final answer = await tunnel.sendRtcOffer(
         sessionId: sessionId,
         kind: 'voice',
@@ -183,12 +214,8 @@ class PaRemoteCallMediaPort implements CallMediaPort {
         resumeToken: _current.resumeToken,
         voiceTicket: ticket,
       );
-      if (_disposed) return;
-      _joinTimer = Timer(const Duration(seconds: 12), () {
-        if (_current.resumeToken == null) {
-          _emit(_current.copyWith(phase: CallPhase.ended, notice: '语音服务未响应，请稍后再试'));
-        }
-      });
+      if (_finished) return;
+      _joinTimer = Timer(const Duration(seconds: 25), () => _end('语音服务未响应，请稍后再试'));
       await pc.setRemoteDescription(RTCSessionDescription(answer.sdp, 'answer'));
     } on HostApiException catch (e) {
       final notice = switch (e.status) {
@@ -202,15 +229,30 @@ class PaRemoteCallMediaPort implements CallMediaPort {
     }
   }
 
+  void _end(String notice) {
+    if (!_finished) _emit(_current.copyWith(phase: CallPhase.ended, notice: _voiceError ?? notice));
+  }
+
   // Control messages from pa-voice (packages/core/src/types.ts PeerMessage),
   // relayed by pa-remote. Playback control (flush, duck, output.*) stays on
   // the host, which paces the audio.
   void _handleControlMessage(String raw) {
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
-      if (j['type'] == 'hello.ok' || j['type'] == 'welcome') _joinTimer?.cancel();
-      final next = reduceVoiceControl(_current, j);
-      if (next != null) _emit(next);
+      final next = reduceVoiceControl(_current.copyWith(phase: _voicePhase), j);
+      if (next == null) return;
+      if (j['type'] == 'notice') {
+        final pendingWarning = j['level'] == 'warn' && _joinTimer?.isActive == true && _voiceError == null;
+        if (j['level'] == 'error' || pendingWarning) _voiceError = next.notice;
+      }
+      if (next.phase == CallPhase.ended) {
+        final reason = _voiceError ?? (_joinTimer?.isActive == true ? '语音尚未接通，连接已关闭' : null);
+        return _emit(next.copyWith(notice: reason, clearNotice: reason == null));
+      }
+      if (next.phase == CallPhase.live && _voicePhase != CallPhase.live) _voiceError = null;
+      _voicePhase = next.phase;
+      if (!_transportLost && _voicePhase == CallPhase.live) _joinTimer?.cancel();
+      _emit(_transportLost ? next.copyWith(phase: CallPhase.reconnecting) : next);
     } catch (_) {}
   }
 
@@ -220,9 +262,7 @@ class PaRemoteCallMediaPort implements CallMediaPort {
       case 'hello.ok':
       case 'welcome':
         var next = s.copyWith(
-          phase: CallPhase.live,
           resumeToken: j['resumeToken'] as String? ?? s.resumeToken,
-          clearNotice: true,
         );
         if (j['tasks'] case final List<dynamic> tasks) {
           next = next.copyWith(tasks: _tasksAfter(const [], tasks.whereType<Map<String, dynamic>>()));
@@ -244,7 +284,13 @@ class PaRemoteCallMediaPort implements CallMediaPort {
           'quiet' || 'listening' => CallSpeakerMode.listening,
           _ => s.speaker,
         };
-        return s.copyWith(speaker: speaker);
+        final phase = switch (j['connection']) {
+          'live' => CallPhase.live,
+          'reconnecting' => CallPhase.reconnecting,
+          'idle' || 'connecting' => CallPhase.connecting,
+          _ => s.phase,
+        };
+        return s.copyWith(phase: phase, speaker: speaker, clearNotice: phase == CallPhase.live && s.phase != phase);
       case 'task':
         final task = j['task'];
         return task is Map<String, dynamic> ? s.copyWith(tasks: _tasksAfter(s.tasks, [task])) : null;
@@ -411,6 +457,8 @@ class PaRemoteCallMediaPort implements CallMediaPort {
   Future<void> _teardownMedia() async {
     _joinTimer?.cancel();
     _joinTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _statsTimer?.cancel();
     _statsTimer = null;
     await _iceSub?.cancel();

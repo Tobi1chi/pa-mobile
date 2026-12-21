@@ -18,6 +18,7 @@ import '../../util/mime.dart';
 import '../app.dart';
 import '../format.dart';
 import '../theme.dart';
+import '../transfers_screen.dart';
 import 'common.dart';
 
 export '../../notify/tier_policy.dart' show plainText;
@@ -240,7 +241,7 @@ class HerMessage extends StatelessWidget {
         children: [
           if (d.text.isNotEmpty)
             briefing ? _Briefing(text: d.text, color: fg) : PaMarkdown(d.text, color: fg, lineHeight: 22),
-          if (call != null && call.isAfter(DateTime.now()))
+          if (call != null && call.isAfter(DateTime.now()) && PaScope.of(context).store.meta('call.handled.${item.id}') == null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: PaButton('接', kind: BtnKind.primary, height: 36, icon: PaIcons.phone,
@@ -522,12 +523,14 @@ class _AttachmentImageState extends State<_AttachmentImage> {
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) return _FileChip(a: widget.attachment, mine: widget.mine);
-        return Image.memory(
+        final image = Image.memory(
           bytes,
           fit: BoxFit.cover,
           cacheWidth: (220 * dpr).round(),
           errorBuilder: (_, _, _) => _FileChip(a: widget.attachment, mine: widget.mine),
         );
+        if (widget.mine || widget.attachment.size == null || !PaScope.of(context).nativeActive) return image;
+        return GestureDetector(onTap: () => downloadToHub(context, widget.attachment), child: image);
       },
     );
   }
@@ -600,7 +603,7 @@ class _FileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
-    return Container(
+    final chip = Container(
       constraints: const BoxConstraints(maxWidth: 240),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -626,6 +629,11 @@ class _FileChip extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (mine || a.size == null || !PaScope.of(context).nativeActive) return chip;
+    return GestureDetector(
+      onTap: () => downloadToHub(context, a),
+      child: chip,
     );
   }
 }

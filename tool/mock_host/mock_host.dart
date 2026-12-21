@@ -146,7 +146,9 @@ class MockHost {
   Future<void> stop() async {
     for (final d in _devices.values) {
       d.typingTimer?.cancel();
-      await d.socket?.close(1001);
+      final socket = d.socket;
+      d.socket = null;
+      await socket?.close(1001);
       for (final f in d.log) {
         f.ackTimer?.cancel();
       }
@@ -353,7 +355,8 @@ class MockHost {
         }
         return;
       }
-      await _onFrame(device!, ws, f);
+      // A ping can already be queued when the socket is replaced (4409) or stopped.
+      if (identical(device!.socket, ws)) await _onFrame(device!, ws, f);
     }, onDone: () {
       helloTimer.cancel();
       heartbeat.cancel();

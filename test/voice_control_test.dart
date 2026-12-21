@@ -7,7 +7,7 @@ CallMediaSnapshot apply(CallMediaSnapshot s, Map<String, dynamic> j) => PaRemote
 void main() {
   const connecting = CallMediaSnapshot(phase: CallPhase.connecting);
 
-  test('hello.ok goes live and restores tasks and captions', () {
+  test('hello.ok restores context but only state.live starts the call', () {
     final s = apply(connecting, {
       'type': 'hello.ok',
       'resumeToken': 'r1',
@@ -19,7 +19,15 @@ void main() {
         {'role': 'assistant', 'id': 'a', 'text': '我在。', 'final': true},
       ],
     });
-    expect(s.phase, CallPhase.live);
+    expect(s.phase, CallPhase.connecting);
+    final pending = apply(s, {'type': 'state', 'connection': 'connecting'});
+    final failure = apply(pending, {'type': 'notice', 'level': 'error', 'text': '语音连接没能建立'});
+    final ended = apply(failure, {'type': 'state', 'connection': 'ended'});
+    expect(ended.phase, CallPhase.ended);
+    expect(ended.notice, '语音连接没能建立');
+    final live = apply(pending, {'type': 'state', 'connection': 'live'});
+    expect(live.phase, CallPhase.live);
+    expect(apply(live, {'type': 'state', 'connection': 'reconnecting'}).phase, CallPhase.reconnecting);
     expect(s.resumeToken, 'r1');
     expect(s.tasks.single.title, '订周六的位子');
     expect(s.tasks.single.running, isTrue);

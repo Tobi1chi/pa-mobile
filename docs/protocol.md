@@ -1,24 +1,28 @@
 # App ↔ 主机协议 v1
 
+[Hub v2](hub.md) 承载原业务帧。文件分块落盘后，pa.chat 以同一附件 ID 走已有消息回执。
+
 pa-mobile（Flutter）和 pa-imgateway-app（主机上的通道适配器）之间的约定。两边都按这份实现；改协议先改这里。
 
 ## 连接
 
 - 主机地址是一个 https 基址，例如 `https://pa-host.example.ts.net`（Tailscale serve 转到 DSH 网页服务）。下文路径都相对它。
 - WebSocket：`GET /pa-app/ws` 升级。文本帧，每帧一个 JSON 对象，`t` 字段是帧类型。
-- 连上后 App 必须在 10 秒内发 `hello`，否则主机以 4401 关闭。
+- 连上后 App 默认必须在 10 秒内发送 `hello`。握手超时或主机暂时读不到助手信息时以 `1013` 关闭，保留配对并退避重试。旧网关会把这两类错误当成令牌失效，升级时请先更新主机。
 - 心跳：任一方 25 秒没收到对方任何帧就发 `ping`；60 秒没收到任何帧就视为断开。App 断开后按 1s、2s、4s…最长 30s 退避重连。
 - 关闭码：4400 帧格式错误，4401 未鉴权或令牌失效（App 回到配对页），4409 同一设备新连接顶掉旧连接，4426 协议版本不支持。
 
+可选 `hello.client` 携带 `runtime`（kotlin、swift 或 dart）、`version`、`build` 和路径 `path`。旧版缺失字段按未知处理。Android 原生连接可附加最近 64 项诊断事件，详见[原生连接诊断](native-channel.md#连接诊断)。这些字段在令牌验证后仅供排障。
+
 ## 帧
 
-时间一律 ISO 8601 字符串（`at`）。`seq` 是主机给每个出站帧分配的单调递增整数，每台设备一条序列。
+业务帧时间用 ISO 8601 字符串（`at`）。`hello.client.events` 内的时间用 Unix 毫秒。`seq` 是主机给每个出站帧分配的单调递增整数，每台设备一条序列。
 
 ### App → 主机
 
 | 帧 | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `v: 1`, `token`, `device: { id, name, platform: "android" \| "ios" }`, `lastSeq` | 鉴权。`lastSeq` 是 App 已落库的最大 `seq`，首次为 0 |
+| `hello` | `v: 1`, `token`, `device: { id, name, platform: "android" \| "ios" }`, `lastSeq`, `client?` | 鉴权。`lastSeq` 是 App 已落库的最大 `seq`，首次为 0 |
 | `message` | `clientId`, `text`, `attachments?: [{ id, kind, mime, name? }]`, `replyTo?`, `topic?` | 用户来信。`clientId` 是 App 生成的 UUID，重发用同一个；附件先走 `POST /pa-app/files` 拿 `id` |
 | `action` | `clientId`, `key`, `buttonId` | 点了某条 `deliver` / `approval` 上的按钮 |
 | `ack` | `seq` | 累计确认：`seq` 及以前的帧都已落库 |

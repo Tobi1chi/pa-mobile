@@ -63,7 +63,7 @@ abstract class ConnectionDelegate {
 
   Future<void> accepted(AcceptedFrame frame);
 
-  void welcome(WelcomeFrame frame);
+  FutureOr<void> welcome(WelcomeFrame frame);
 
   /// status, badge and unknown frames.
   void ephemeral(Frame frame);
@@ -72,7 +72,8 @@ abstract class ConnectionDelegate {
 }
 
 class ConnectionConfig {
-  const ConnectionConfig({required this.baseUrl, required this.token, required this.device});
+  const ConnectionConfig({required this.baseUrl, required this.token, required this.device, this.client});
+  final Map<String, dynamic>? client;
   final Uri baseUrl;
   final String token;
   final DeviceInfo device;
@@ -231,7 +232,7 @@ class Connection {
     );
     _armHeartbeat(gen);
     _set(ConnSnapshot(phase: ConnPhase.authenticating, attempt: _backoff.attempt, rtt: _snap.rtt));
-    _send(HelloFrame(token: config.token, device: config.device, lastSeq: delegate.lastSeq));
+    _send(HelloFrame(token: config.token, device: config.device, lastSeq: delegate.lastSeq, client: config.client));
   }
 
   void _send(Frame f) {
@@ -285,7 +286,8 @@ class Connection {
     _enqueue(gen, () async {
       if (w.hostSeq < delegate.lastSeq) await delegate.hostSeqBehind(w.hostSeq);
       if (gen != _generation) return;
-      delegate.welcome(w);
+      await delegate.welcome(w);
+      if (gen != _generation) return;
       _set(ConnSnapshot(phase: ConnPhase.online, rtt: _snap.rtt));
       for (final f in delegate.pendingClientFrames()) {
         _send(f);
@@ -304,7 +306,7 @@ class Connection {
         if (ack && gen == _generation) _ackGeneration = gen;
       } catch (e) {
         log?.call('frame handling failed: $e');
-        if (ack) _drop(gen, error: 'store');
+        if (ack || _snap.phase == ConnPhase.authenticating) _drop(gen, error: 'store');
       } finally {
         _queued--;
       }

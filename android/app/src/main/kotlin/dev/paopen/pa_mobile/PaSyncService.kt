@@ -21,14 +21,8 @@ import android.os.PowerManager
 class PaSyncService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
-    private var currentNetwork: Network? = null
-    private val checkRoute = Runnable {
-        val route = connectivity.activeNetwork
-        if (currentNetwork != route) {
-            currentNetwork = route
-            PaRuntime.networkChanged(this, route != null)
-        }
-    }
+    // Policy changes can unblock the same Network without changing its identity.
+    private val checkRoute = Runnable { refreshRoute() }
     private val networks = object : ConnectivityManager.NetworkCallback() {
         private fun changed() {
             // Wi-Fi handoff may emit a loss and availability in either order.
@@ -43,14 +37,12 @@ class PaSyncService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED &&
                 getSystemService(PowerManager::class.java).isDeviceIdleMode) return
-            currentNetwork = connectivity.activeNetwork
-            PaRuntime.networkChanged(this@PaSyncService, currentNetwork != null)
+            refreshRoute()
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        currentNetwork = connectivity.activeNetwork
         if (Build.VERSION.SDK_INT >= 24) connectivity.registerDefaultNetworkCallback(networks)
         registerReceiver(wake, IntentFilter().apply {
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
@@ -82,8 +74,7 @@ class PaSyncService : Service() {
     }
 
     fun refreshRoute() {
-        currentNetwork = connectivity.activeNetwork
-        PaRuntime.networkChanged(this, currentNetwork != null)
+        PaRuntime.networkChanged(this, connectivity.activeNetwork != null)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

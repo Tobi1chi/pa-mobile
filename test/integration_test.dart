@@ -120,6 +120,9 @@ void main() {
     await waitFor(() => c.pendingApprovals.isEmpty, what: 'approval-state');
     expect(c.store.item(ap.id)!.approvalState, ApprovalState.approved);
     await waitFor(() => c.waiting == 0, what: 'badge cleared');
+    // The mock sends the approval reply after the badge. Count it before the reconnect snapshot.
+    await waitFor(() => c.threadItems.any((i) => i.type == ItemType.deliver && i.deliver.text.contains('邮件已经发出')),
+        what: 'approval reply');
 
     // Long text arrives as key, key#2, key#3 with the buttons on the first part.
     final dev = host.deviceIds.single;

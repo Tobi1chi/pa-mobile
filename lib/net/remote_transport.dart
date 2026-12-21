@@ -99,7 +99,7 @@ class RemoteTunnel {
   }
 
   /// `"lan"` or `"relay"`.
-  final String transportPath;
+  String transportPath;
   /// A view of the platform-owned channel. Closing the view never closes
   /// the service's connection or creates a second WebSocket.
   RemoteTunnel.native({

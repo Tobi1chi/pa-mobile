@@ -114,10 +114,30 @@ private final class PaTrust: NSObject, URLSessionTaskDelegate {
 final class PaTransport {
   let binding: PaBinding
   let inbox: PaInbox
+  let files: HubFiles
+  private var hub = HubWire()
+  private var peer: HubPeer?
+  private var direct = false
+  private var resuming = false
+  private var handshaking = false
+  private var ice: PaMap = [:]
+  private var hubEnabled: Bool { UserDefaults.standard.object(forKey:"pa.hub") as? Bool ?? true }
+  func status(_ diagnose: Bool) throws -> PaMap {
+    if diagnose && hub.enabled && online && !resuming { try write(["t":"hub.status"]) }
+    return ["hub":hub.enabled && online && !resuming,"enabled":hubEnabled,"path":online && !resuming ? hub.path : "offline",
+      "epoch":hub.epoch,"ice":ice,"rx":Int(hub.rx),"tx":Int(hub.tx),"bytes":hub.counters,
+      "reason":direct ? "数据直连就绪" : hub.epoch > 1 ? "已恢复连接" : "初始连接"]
+  }
+  func setHub(_ value: Bool) {
+    UserDefaults.standard.set(value,forKey:"pa.hub")
+    close()
+    if enabled { retry() }
+  }
   var event: ((PaMap) -> Void)?
   var notify: ((PaMap) -> Void)?
   var synced: ((Bool) -> Void)?
   var onDisconnect: (() -> Void)?
+  var voiceSessionID: String?
   var foreground = false
   var online: Bool { phase == "online" }
 
@@ -146,6 +166,16 @@ final class PaTransport {
     self.queue = queue
     inbox = try PaInbox(path: binding.dbPath, scope: binding.scope)
     if try inbox.meta("native.revoked") == binding.scope { throw PaFailure.stale }
+    files = try HubFiles(binding, queue: queue)
+    files.send = { [weak self] envelope in
+      guard let self, self.online && self.hub.enabled else { throw PaFailure.offline }
+      try self.write(envelope)
+    }
+    files.publish = { [weak self] raw, local in
+      guard let self else { throw PaFailure.offline }
+      try self.enqueue(raw,local:local)
+      self.event?(["kind":"filesChanged"])
+    }
     monitor.pathUpdateHandler = { [weak self] path in
       guard let self else { return }
       let available = path.status != .unsatisfied
@@ -171,14 +201,15 @@ final class PaTransport {
       receivedNew = false
     }
     enabled = true
+    files.importShares()
     if phase != "stopped" { retry() }
   }
 
   func retry() {
     guard enabled else { return }
-    if socket == nil {
+    if socket == nil && !direct {
       connect(relay: binding.remote.lan == nil)
-    } else if online {
+    } else if online && !resuming {
       ping()
     }
   }
@@ -207,7 +238,7 @@ final class PaTransport {
 
   private func update(_ phase: String, _ extra: PaMap = [:]) {
     self.phase = phase
-    state = ["phase": phase, "kind": "state", "path": relay ? "relay" : "lan", "attempt": retryCount]
+    state = ["phase": phase, "kind": "state", "path": direct ? "rtc-direct" : relay ? "relay" : "lan", "attempt": retryCount]
     state.merge(extra) { _, value in value }
     event?(state)
   }
@@ -224,7 +255,8 @@ final class PaTransport {
   private func connect(relay: Bool) {
     guard network else { update("waiting", ["lastError": "offline"]); return }
     self.relay = relay
-    update("connecting")
+    handshaking=true
+    if !resuming {update("connecting")}
     do {
       let request = try binding.remote.request(relayed: relay)
       let handshake = try binding.noise()
@@ -236,7 +268,7 @@ final class PaTransport {
       self.session = session
       self.socket = socket
       self.noise = handshake
-      sid = UUID().uuidString
+      if !resuming { sid = UUID().uuidString }
       schedule(relay ? 10 : 4) { $0.fail() }
       socket.resume()
       try wire(initial)
@@ -246,7 +278,15 @@ final class PaTransport {
 
   private func close() {
     timer?.cancel()
-    let connected = socket != nil
+    let connected = socket != nil || direct || resuming
+    if hub.enabled && online && !resuming { try? hub.send(["t":"hub.end"],paused:false,sender:push) }
+    files.disconnect()
+    peer?.close()
+    peer = nil
+    direct = false
+    resuming = false
+    hub = HubWire()
+    ice = [:]
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
     session?.invalidateAndCancel()
@@ -263,6 +303,7 @@ final class PaTransport {
     if let code, let reason = [4401: "unauthorized", 4409: "replaced", 4426: "version"][code] {
       if code == 4401 {
         enabled = false
+        files.forget()
         try? inbox.revoke()
         try? PaBinding.forget()
       }
@@ -279,8 +320,55 @@ final class PaTransport {
   }
 
   private func write(_ envelope: PaMap) throws {
-    guard let noise else { throw PaFailure.offline }
-    try wire(noise.encrypt(JSONSerialization.data(withJSONObject: envelope)))
+    if hub.enabled {
+      let before = hub.tx
+      do {try hub.send(envelope,paused:resuming,sender:push)}
+      catch {
+        guard direct, hub.tx>before, let peer else {throw error}
+        peer.failure?()
+      }
+    }
+    else { try push(JSONSerialization.data(withJSONObject: envelope)) }
+  }
+
+  private func push(_ clear: Data) throws {
+    if direct {
+      guard let peer else {throw PaFailure.offline}
+      try peer.send(clear)
+      return
+    }
+    guard let noise, socket != nil else { throw PaFailure.offline }
+    try wire(noise.encrypt(clear))
+  }
+
+  private func probeDirect() {
+    guard online, relay, hub.enabled, !direct, peer == nil, let p = try? HubPeer(binding,queue:queue) else {return}
+    peer = p
+    p.signal = { [weak self] env in try self?.write(env) }
+    p.ready = { [weak self,weak p] in
+      guard let self, let p, self.peer === p else {return}
+      try p.send(self.hub.attach())
+    }
+    p.incoming = { [weak self] bytes in try self?.packet(bytes,rtc:true) }
+    p.failure = { [weak self,weak p] in
+      guard let self, let p, self.peer === p else {return}
+      self.peer = nil
+      p.close()
+      if self.direct {
+        self.direct = false
+        self.resuming = true
+        self.files.disconnect()
+        self.connect(relay:true)
+      } else {
+        try? self.push(self.hub.attach("hub.recover"))
+        try? self.write(["t":"rtc.close","sessionId":p.id])
+        self.queue.asyncAfter(deadline:.now()+15) { [weak self] in self?.probeDirect() }
+      }
+    }
+    do {try write(["t":"rtc.ice_servers","id":p.id])} catch {p.failure?()}
+    queue.asyncAfter(deadline:.now()+18) { [weak self,weak p] in
+      if self?.direct == false {p?.failure?()}
+    }
   }
 
   private func sendText(_ raw: String) throws {
@@ -331,24 +419,61 @@ final class PaTransport {
       packet = data
     default: throw PaFailure.invalid
     }
-    if phase == "connecting" {
+    if handshaking {
+      handshaking=false
       try noise.finish(packet)
-      update("authenticating")
+      if !resuming {update("authenticating")}
       schedule(15) { $0.fail() }
-      try write(["t": "ws.open", "sid": sid, "path": "/pa-app/ws"])
+      if resuming {try push(hub.attach())}
+      else {try write(["t": "ws.open", "sid": sid, "path": "/pa-app/ws"])}
       return
     }
-    let clear = try noise.decrypt(packet)
-    let envelope = try PaMap.decode(clear)
+    try self.packet(noise.decrypt(packet), rtc:false)
+  }
+
+  private func packet(_ clear:Data,rtc:Bool) throws {
+    guard let envelope = try hub.read(clear,sender:push) else {return}
     let kind = try envelope.required("t")
+    if kind == "hub.ready" {
+      direct = rtc
+      resuming = false
+      try hub.ready(envelope,path:rtc ? "rtc-direct" : relay ? "relay" : "lan",sender:push)
+      if rtc {
+        let old = socket
+        socket = nil
+        old?.cancel(with:.goingAway, reason:nil)
+        session?.invalidateAndCancel()
+        session = nil
+        noise = nil
+      }
+      lastRX = Date()
+      update("online")
+      heartbeat()
+      files.online()
+      probeDirect()
+      return
+    }
+    if kind == "hub.reset" {fail();return}
+    if kind == "hub.skip" {return}
+    if kind == "hub.status" {ice=envelope["headers"] as? PaMap ?? [:];return}
+    let id = (envelope["sessionId"] ?? envelope["id"]) as? String ?? ""
+    if id.hasPrefix("hub-") && kind.hasPrefix("rtc.") {
+      if let peer, peer.id == id {try peer.receive(envelope)}
+      return
+    }
+    if kind == "http.res" && id.hasPrefix("file-") { files.receive(envelope);return }
     if kind == "device.revoked" { fail(code: 4401); return }
     guard envelope["sid"] as? String == sid else {
-      event?(["kind": "envelope", "data": String(decoding: clear, as: UTF8.self)])
+      event?(["kind": "envelope", "data": try envelope.encoded()])
       return
     }
     switch kind {
     case "ws.opened":
-      try sendText(["t": "hello", "v": 1, "device": binding.device.json,
+      let info = Bundle.main.infoDictionary ?? [:]
+      let client: [String: Any] = ["runtime": "swift",
+        "version": info["CFBundleShortVersionString"] as? String ?? "",
+        "build": Int(info["CFBundleVersion"] as? String ?? "") ?? 0]
+      try sendText(["t": "hello", "v": 1, "device": binding.device.json, "client": client,
                     "token": binding.token, "lastSeq": try inbox.cursor()].encoded())
     case "ws.close": fail(code: envelope["code"] as? Int)
     case "ws.text": try frame(envelope.required("data"))
@@ -371,6 +496,7 @@ final class PaTransport {
       welcome = raw
       retryCount = 0
       update("online")
+      if hubEnabled {try write(["t":"hub.open"])}
       for record in pending { try sendText(record) }
       ping()
     case "ping": try sendText(["t": "pong", "ts": frame["ts"] ?? 0].encoded())

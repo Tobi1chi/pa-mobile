@@ -27,6 +27,9 @@ class AndroidSync {
   Future<void> connection(String? host, ConnPhase phase, {bool offline = false}) => _channel
       .invokeMethod<void>('connection', {'host': host, 'phase': phase.name, 'offline': offline});
 
+  Future<Map<String, dynamic>?> clientVersion() =>
+      _channel.invokeMapMethod<String, dynamic>('clientVersion');
+
   Future<String?> notificationGuard() =>
       _channel.invokeMethod<String>('notificationGuard');
 

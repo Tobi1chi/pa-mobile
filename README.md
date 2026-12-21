@@ -4,6 +4,8 @@ DSH-OpenPA 的手机端入口（Flutter · iOS + Android）。
 
 和主 PA 在同一个主会话里对话，接收主动提醒、应答审批、分享文件、查看看板和发起语音通话。Android 端同时承载本地感知与自动化。
 
+[统一通信 Hub、文件传输与 Android 扩展 SDK](docs/hub.md)
+
 ## 连接主机
 
 1. 在 [OpenPA 主机](https://github.com/Tobi1chi/DSH-OpenPA) 网页打开「设置 → 通道 → 手机配对」，点击「添加手机」。

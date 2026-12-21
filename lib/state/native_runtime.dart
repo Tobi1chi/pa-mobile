@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
@@ -42,6 +41,7 @@ class NativeRuntime {
           });
           _frames = job.catchError((Object _) {});
           await job;
+        case 'filesChanged':
         case 'callHandled':
           await onCallHandled();
         case 'envelope':
@@ -83,6 +83,10 @@ class NativeRuntime {
   Future<void> _invoke(String method, [Map<String, Object?> args = const {}]) =>
       _channel.invokeMethod<void>(method, {'scope': _scope, ...args});
 
+  Future<Map> hubStatus({bool diagnose = false}) async => await _channel.invokeMapMethod('hubStatus', {'scope': _scope, 'diagnose': diagnose}) ?? {};
+  Future<Object?> transfer(String method, [Map<String, Object?> args = const {}]) =>
+      _channel.invokeMethod(method, {'scope': _scope, ...args});
+
   Future<void> refreshEdge() => _invoke('refreshEdge');
   Future<void> retry() => _invoke('retry');
   Future<void> visibility(bool foreground) => _invoke('visibility', {'foreground': foreground});
@@ -91,7 +95,7 @@ class NativeRuntime {
   Future<void> dismiss(String key) => _invoke('dismiss', {'key': key});
 
   Future<void> handoff() => _channel.invokeMethod<void>(
-      Platform.isAndroid ? 'handoff' : 'unbind', const {});
+      'handoff', const {});
 
   Future<void> unbind() async {
     _scope = null;

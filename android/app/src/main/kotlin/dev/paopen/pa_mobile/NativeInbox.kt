@@ -115,7 +115,7 @@ internal class NativeInbox(path: String, private val scope: String) : Closeable 
     fun enqueue(frame: JSONObject, local: Map<String,String>) = write {
         val clientId = frame.getString("clientId")
         val raw = frame.toString()
-        if (scalar("SELECT 1 FROM outbox WHERE client_id=?",clientId) != null) return@write
+        if (scalar("SELECT 1 FROM outbox WHERE client_id=?",clientId) != null || scalar("SELECT 1 FROM items WHERE id=?","out:$clientId") != null) return@write
         val now = Instant.now()
         when (frame.getString("t")) {
             "message" -> {

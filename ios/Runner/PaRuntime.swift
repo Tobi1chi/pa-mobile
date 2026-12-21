@@ -63,21 +63,49 @@ final class PaRuntime {
       let previousScope = activeScope
       switch call.method {
       case "bind": activeScope = args["scope"] as? String
-      case "unbind": activeScope = nil
+      case "unbind","handoff": activeScope = nil
       default: break
       }
-      if call.method == "unbind" || (previousScope != nil && activeScope != previousScope) {
+      if call.method == "unbind" || call.method == "handoff" || (previousScope != nil && activeScope != previousScope) {
         calls.ended()
         media.disconnect()
       }
       queue.async {
         do {
+          if ["hubStatus","hubEnabled","listFiles","queueFiles","downloadFile","fileAction"].contains(call.method) {
+            guard let link=self.connection, link.binding.scope==args["scope"] as? String else {throw PaFailure.stale}
+            var value:Any?
+            switch call.method {
+            case "hubStatus":value=try link.status(args["diagnose"] as? Bool == true)
+            case "hubEnabled":link.setHub(args["enabled"] as? Bool == true)
+            case "listFiles":value=try link.files.list()
+            case "queueFiles","downloadFile":
+              link.files.enqueue(args) { outcome in
+                DispatchQueue.main.async {
+                  switch outcome {
+                  case .success(let id):result(id)
+                  case .failure:result(FlutterError(code:"stage",message:"文件无法暂存",details:nil))
+                  }
+                }
+              }
+              return
+            case "fileAction":
+              if let url=try link.files.action(args) {
+                DispatchQueue.main.async {self.present(url,action:args["action"] as? String,result:result)}
+                return
+              }
+            default: break
+            }
+            let response=value
+            DispatchQueue.main.async {result(response)}
+            return
+          }
           try self.command(call.method, args)
           DispatchQueue.main.async {
             if call.method == "bind" {
               self.scheduleRefresh()
               self.pauseIfIdle()
-            } else if call.method == "unbind" {
+            } else if call.method == "unbind" || call.method == "handoff" {
               BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
               self.finishAll(.noData)
             }
@@ -91,9 +119,35 @@ final class PaRuntime {
     }
   }
 
+  private var preview:UIDocumentInteractionController?
+  private func present(_ url:URL, action:String?,result:FlutterResult) {
+    guard let scene=UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive}),
+      var root=scene.windows.first(where:{$0.isKeyWindow})?.rootViewController else {
+      result(FlutterError(code:"unavailable",message:"请在前台打开",details:nil));return
+    }
+    while let next=root.presentedViewController {root=next}
+    let anchor=CGRect(x:root.view.bounds.midX,y:root.view.bounds.midY,width:1,height:1)
+    if action=="open" {
+      preview=UIDocumentInteractionController(url:url)
+      if preview?.presentOptionsMenu(from:anchor,in:root.view,animated:true)==true {result(nil);return}
+    }
+    let picker:UIViewController = action=="save" ? UIDocumentPickerViewController(forExporting:[url],asCopy:true) : UIActivityViewController(activityItems:[url],applicationActivities:nil)
+    picker.popoverPresentationController?.sourceView=root.view
+    picker.popoverPresentationController?.sourceRect=anchor
+    root.present(picker,animated:true)
+    result(nil)
+  }
+
   private func command(_ method: String, _ args: PaMap) throws {
+    if method == "handoff" {
+      connection?.pause()
+      connection = nil
+      try PaBinding.forget()
+      return
+    }
     if method == "unbind" {
       connection?.pause()
+      connection?.files.forget()
       connection = nil
       try PaBinding.forget()
       return
@@ -127,6 +181,7 @@ final class PaRuntime {
     if let link = connection, link.binding.scope == binding.scope,
        link.binding.dbPath == binding.dbPath, link.binding.token == binding.token { return link }
     connection?.pause()
+    connection?.files.forget()
     connection = nil
     let link = try PaTransport(binding, queue: queue)
     connection = link
@@ -150,9 +205,11 @@ final class PaRuntime {
         self.finishAll(changed ? .newData : .noData)
       }
     }
-    link.onDisconnect = { [weak self] in
+    link.onDisconnect = { [weak self, weak link] in
+      guard let id = link?.voiceSessionID else { return }
+      link?.voiceSessionID = nil
       DispatchQueue.main.async {
-        if self?.activeScope == scope { self?.media.disconnect() }
+        if self?.activeScope == scope { self?.media.disconnect(sessionID: id) }
       }
     }
     return link
@@ -217,10 +274,15 @@ final class PaRuntime {
 
   private func send(_ packet: PaMap) {
     let scope = activeScope
+    guard let id = (packet["sessionId"] ?? packet["id"]) as? String else { return }
     queue.async {
       guard let link = self.connection, link.binding.scope == scope else { return }
-      do { try link.send(packet) } catch {
-        DispatchQueue.main.async { if self.activeScope == scope { self.media.disconnect() } }
+      do {
+        try link.send(packet)
+        if packet["t"] as? String == "rtc.ice_servers" { link.voiceSessionID = id }
+        if packet["t"] as? String == "rtc.close", link.voiceSessionID == id { link.voiceSessionID = nil }
+      } catch {
+        DispatchQueue.main.async { if self.activeScope == scope { self.media.disconnect(sessionID: id) } }
       }
     }
   }

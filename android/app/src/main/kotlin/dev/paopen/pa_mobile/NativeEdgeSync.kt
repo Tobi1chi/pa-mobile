@@ -12,6 +12,7 @@ internal class NativeEdgeSync(
     private val edge: EdgeBridge,
     private val queue: ScheduledThreadPoolExecutor,
     private val send: (JSONObject) -> Boolean,
+    private val trace: LinkTrace,
 ) {
     private var timer: ScheduledFuture<*>? = null
     private var binding: JSONObject? = null
@@ -75,15 +76,21 @@ internal class NativeEdgeSync(
                     if (pending) schedule(180)
                     return@execute
                 }
-                val body = Base64.encodeToString(data.toString().toByteArray(), Base64.NO_WRAP)
-                val headers = edgeJson("Authorization" to "Bearer " + pair.getString("token"),
-                    "content-type" to "application/json")
-                if (send(edgeJson("t" to "http.req", "id" to id, "method" to "POST",
-                    "path" to "/pa-app/mobile/edge/sync", "headers" to headers, "bodyB64" to body))) {
-                    timer = queue.schedule(::retry, 30, TimeUnit.SECONDS)
-                }
+                if (postBatch(pair, id, data)) timer = queue.schedule({
+                    trace.add("edge_timeout")
+                    retry()
+                }, 30, TimeUnit.SECONDS)
             }
         }
+    }
+
+    private fun postBatch(pair: JSONObject, id: String, data: JSONObject): Boolean {
+        data.put("sentAt", System.currentTimeMillis())
+        val body = Base64.encodeToString(data.toString().toByteArray(), Base64.NO_WRAP)
+        val headers = edgeJson("Authorization" to "Bearer " + pair.getString("token"),
+            "content-type" to "application/json")
+        return send(edgeJson("t" to "http.req", "id" to id, "method" to "POST",
+            "path" to "/pa-app/mobile/edge/sync", "headers" to headers, "bodyB64" to body))
     }
 
     private fun retry() {
@@ -102,10 +109,21 @@ internal class NativeEdgeSync(
             JSONObject(String(Base64.decode(envelope.getString("bodyB64"), Base64.NO_WRAP), Charsets.UTF_8))
         }.getOrNull() else null
         if (response == null) {
+            trace.add("edge_error", code = envelope.optInt("status"))
             retry()
             return true
         }
-        edge.accept(binding!!.getString("scope"), response) { accepted ->
+        val receivedAt = System.currentTimeMillis()
+        response.put("receivedAt", receivedAt)
+        // Fire-and-forget receipt. It does not consume another command or acknowledge execution.
+        val pair = binding ?: return true
+        val command = response.optJSONArray("commands")?.optJSONObject(0)
+        if (command?.optBoolean("receiptRequested") == true) {
+            val receipt = edgeJson("id" to command.getString("id"), "receivedAt" to receivedAt)
+            // The command is already here. A failed diagnostic send cannot veto local execution.
+            postBatch(pair, "edge-ack-" + UUID.randomUUID(), edgeJson("v" to 1, "receipt" to receipt))
+        }
+        edge.accept(pair.getString("scope"), response) { accepted ->
             queue.execute {
                 if (epoch != generation) return@execute
                 val more = accepted.getOrElse { return@execute retry() }

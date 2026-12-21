@@ -951,6 +951,7 @@ class _OpenRayneoScreenState extends State<OpenRayneoScreen> {
   }
 
   Future<void> _disconnect() async {
+    await PaScope.read(context).enableRayHub(false);
     await _run(_r.disconnect);
     if (mounted && _r.port == null) Navigator.maybePop(context);
   }
@@ -970,6 +971,13 @@ class _OpenRayneoScreenState extends State<OpenRayneoScreen> {
           ? const SizedBox(width: 44, height: 44, child: Center(child: _SmallSpinner()))
           : RoundButton(icon: PaIcons.sync, label: '刷新', onTap: () => _run(_r.refresh)),
       children: [
+        if (PaScope.of(context).nativeActive && _r.port != null)
+          RowGroup(children: [
+            PaRow(title: '允许电脑调用眼镜通知',
+              subtitle: 'PA 在前台时接收通知请求，仅回传排队结果',
+              trailing: Switch(value: PaScope.of(context).rayHubEnabled,
+                onChanged: (v) => _run(() => PaScope.read(context).enableRayHub(v)))),
+          ]),
         Container(
           height: 112,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),

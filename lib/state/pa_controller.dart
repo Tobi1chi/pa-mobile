@@ -226,6 +226,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       s.init();
       s.shares.listen(_onShare);
     }
+    if (nativeActive && rayHubEnabled) _startRayHub();
     _ready = true;
     await _readActivityInputs();
   }
@@ -284,6 +285,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   @override
   void dispose() {
+    _rayTimer?.cancel();
     _disposed = true;
     native?.dispose();
     edge?.dispose();
@@ -330,7 +332,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       case AcceptedFrame():
         await _reloadNative('out:${frame.clientId}');
       case WelcomeFrame():
-        welcome(frame);
+        await welcome(frame);
         await _reloadNative();
       default:
         ephemeral(frame);
@@ -357,6 +359,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
             if (!identical(p, pairing)) return;
             if (s.phase == ConnPhase.online) {
               if (remoteTunnel == null) _tunnel = native!.tunnel(path ?? 'relay');
+              if (path != null) _tunnel!.transportPath = path;
             } else {
               unawaited(_tunnel?.close());
               _tunnel = null;
@@ -378,7 +381,10 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
       }
       return;
     }
-    final cfg = ConnectionConfig(baseUrl: p.baseUrl, token: p.token, device: p.device);
+    final version = await androidSync?.clientVersion();
+    if (!identical(p, pairing) || _disposed) return;
+    final cfg = ConnectionConfig(baseUrl: p.baseUrl, token: p.token, device: p.device,
+        client: {'runtime': 'dart', ...?version});
     final effectiveConnector = connector ?? (p.remote == null ? null : _remoteWsConnector(p));
     _conn = connectionFactory?.call(cfg, this) ??
         Connection(config: cfg, delegate: this, connector: effectiveConnector, log: (s) => debugPrint('[conn] $s'));
@@ -515,6 +521,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   /// removed there (protocol v1 has no app-initiated unpair).
   Future<void> unpair({String? reason}) async {
     if (pairing == null) return;
+    _rayTimer?.cancel();
     await native?.unbind();
     pairing = null;
     _openingTunnel = null;
@@ -543,10 +550,28 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
 
   // ---- sending -----------------------------------------------------------
 
+  Future<void> queueFiles(List<OutgoingFile> files, {MessageFrame? message}) async {
+    try {
+      await native!.transfer('queueFiles', {
+        'destination': message == null ? 'device.inbox' : 'pa.chat',
+        if (message != null) 'message': message.toJson(),
+        'parts': [for (final f in files) {'path': f.path, 'name': f.name ?? 'file', 'mime': f.mime}],
+      });
+    } on PlatformException catch (e) {
+      throw SendException(e.message ?? '文件无法加入传输队列');
+    }
+  }
+
   Future<void> sendMessage(String text, {List<OutgoingFile> files = const [], String? replyTo, String? topic}) async {
     final p = pairing;
     if (p == null) throw SendException('还没配对');
     if (text.trim().isEmpty && files.isEmpty) return;
+    if (files.isNotEmpty && nativeActive && (!isOnline || (await native!.hubStatus())['hub'] == true)) {
+      if (!identical(p, pairing)) throw SendException('配对已变更');
+      await queueFiles(files, message: MessageFrame(clientId: uuidV4(), text: text.trim(), replyTo: replyTo, topic: topic));
+      _events.add(const Toast('文件已加入传输队列'));
+      return;
+    }
     if (files.isNotEmpty && !isOnline) {
       throw SendException('附件需要连接主机后发送，草稿已保留');
     }
@@ -656,7 +681,10 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
         : await respondToCall(callKey, answer: true);
     final ticket = uri == null ? null : Uri.splitQueryString(uri.fragment)['token'];
     if (ticket == null || ticket.isEmpty || !identical(pairing, p)) throw const HostApiException(409);
-    if (callKey != null) await store.setMeta('call.handled.$callKey', 'answered');
+    if (callKey != null) {
+      await store.setMeta('call.handled.$callKey', 'answered');
+      if (!_disposed) notifyListeners();
+    }
     return ticket;
   }
 
@@ -866,13 +894,63 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     notifyListeners();
   }
 
+  Timer? _rayTimer;
+  bool _polling = false;
+  bool get rayHubEnabled => (store.meta('rayneo.hub') ?? '').isNotEmpty;
+  Future<void> enableRayHub(bool value) async {
+    _rayTimer?.cancel();
+    await store.setMeta('rayneo.hub', value ? uuidV4() : '');
+    if (value) _startRayHub();
+    notifyListeners();
+  }
+
+  void _startRayHub() {
+    _rayTimer?.cancel();
+    _rayTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollGlasses());
+  }
+
+  Future<void> _pollGlasses() async {
+    if (_polling || !foreground || !isOnline || !nativeActive || _disposed) return;
+    final owner = store.meta('rayneo.hub');
+    if (owner == null || owner.isEmpty) return;
+    final paired = pairing;
+    bool current() => !_disposed && identical(paired, pairing) && foreground &&
+        store.meta('rayneo.hub') == owner && openRayneo.port != null;
+    Future<Map> post(String op, String id, [Map? data]) =>
+        mobileData('/pa-app/mobile/extension', values: {
+          'owner': owner, 'app': 'dev.paopen.pa_mobile.openrayneo',
+          'op': op, 'id': id, 'method': 'notify', 'data': ?data,
+        });
+    _polling = true;
+    try {
+      await openRayneo.load();
+      if (!current() || (await native!.hubStatus())['hub'] != true) return;
+      final msg = await post('poll', uuidV4());
+      if (msg['request'] is! String || !current() ||
+          msg['expires'] <= DateTime.now().millisecondsSinceEpoch) {
+        return;
+      }
+      final data = msg['data'];
+      final queued = data is Map && data['title'] is String && data['text'] is String &&
+          const [1,2,3].contains(data['tier']) &&
+          await openRayneo.push(data['title'], data['text'], data['tier']);
+      if (!current()) return;
+      await post('reply', msg['request'], {'queued': queued});
+      if (current()) await post('event.publish', msg['request'], {'queued': queued});
+    } on Exception {
+      // Host deadlines settle an interrupted call. Never repeat a notification.
+    } finally {
+      _polling = false;
+    }
+  }
+
   Future<void> _pushToGlasses(String title, String text, int tier, DateTime at) async {
     if (!await openRayneo.push(title, text, tier)) return;
     if (phase != AppPhase.paired) return;
     final encoded = store.meta('rayneo.activity');
     final entries = encoded == null ? <Object?>[] : jsonDecode(encoded) as List<dynamic>;
     await store.setMeta('rayneo.activity', jsonEncode([
-      {'title': '已发往眼镜 · $title', 'at': at.toIso8601String()},
+      {'title': '眼镜应用已排队 · $title', 'at': at.toIso8601String()},
       ...entries.take(49),
     ]));
     notifyListeners();
@@ -891,10 +969,11 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   }
 
   @override
-  void welcome(WelcomeFrame frame) {
+  Future<void> welcome(WelcomeFrame frame) async {
     final oldUrl = avatarUrl;
-    unawaited(store.setMeta('agent.name', frame.agent.name));
-    unawaited(store.setMeta('agent.avatarUrl', frame.agent.avatarUrl));
+    final current = pairing;
+    await store.updateMeta({'agent.name': frame.agent.name, 'agent.avatarUrl': frame.agent.avatarUrl});
+    if (_disposed || !identical(current, pairing)) return;
     if (store.meta('identity.avatar') == null && (oldUrl != frame.agent.avatarUrl || avatarPath == null)) {
       unawaited(_refreshAvatar(url: frame.agent.avatarUrl));
     }

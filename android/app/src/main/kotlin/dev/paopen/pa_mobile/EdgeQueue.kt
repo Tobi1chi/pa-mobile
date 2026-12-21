@@ -10,19 +10,28 @@ import java.util.UUID
 /** Persist the claim before a side effect. After process death its outcome may be unknowable. */
 internal class EdgeQueue(file: File) : AutoCloseable {
     private val db = SQLiteDatabase.openOrCreateDatabase(file,null)
+    // An in-progress claim only becomes outcome_unknown after process death.
+    private val active = mutableSetOf<String>()
     private var nextCleanup = 0L
     init {
         db.execSQL("CREATE TABLE IF NOT EXISTS outbox(id TEXT, kind TEXT, expires INTEGER, body TEXT, PRIMARY KEY(id,kind))")
     }
 
     @Synchronized
-    fun claim(id: String, expires: Long): Boolean {
-        val pending = failure(id,"outcome_unknown")
+    fun claim(id: String, expires: Long, receivedAt: Long): Boolean {
+        val pending = failure(id,"outcome_unknown").put("receivedAt", receivedAt)
         val row = ContentValues().apply {
             put("id",id); put("kind","results")
             put("expires",maxOf(expires,System.currentTimeMillis()+86_400_000L)); put("body",pending.toString())
         }
-        return db.insertWithOnConflict("outbox",null,row,SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        if (db.insertWithOnConflict("outbox",null,row,SQLiteDatabase.CONFLICT_IGNORE) == -1L) return false
+        active.add(id)
+        return true
+    }
+
+    @Synchronized
+    fun release(id: String) {
+        active.remove(id)
     }
 
     fun failure(id: String, error: String) = edgeJson("id" to id,"ok" to false,"error" to error)
@@ -30,7 +39,9 @@ internal class EdgeQueue(file: File) : AutoCloseable {
     @Synchronized
     fun finish(id: String, response: JSONObject) {
         val serialized = response.toString()
-        val body = if (serialized.toByteArray().size <= 192*1024) serialized else failure(id,"result_too_large").toString()
+        val body = if (serialized.toByteArray().size <= 192*1024) serialized else failure(id,"result_too_large").apply {
+            for (key in listOf("receivedAt","startedAt","finishedAt")) put(key,response.opt(key))
+        }.toString()
         db.execSQL("UPDATE outbox SET body=? WHERE id=? AND kind='results' AND body IS NOT NULL",arrayOf(body,id))
     }
 
@@ -56,9 +67,10 @@ internal class EdgeQueue(file: File) : AutoCloseable {
             nextCleanup = now + 3_600_000L
         }
         val items = JSONArray()
-        db.rawQuery("SELECT body FROM outbox WHERE kind=? AND expires>? AND body IS NOT NULL ORDER BY rowid LIMIT 16",arrayOf(kind,now.toString())).use {
+        db.rawQuery("SELECT body,id FROM outbox WHERE kind=? AND expires>? AND body IS NOT NULL ORDER BY rowid LIMIT 16",arrayOf(kind,now.toString())).use {
             var bytes = 0
             while (it.moveToNext()) {
+                if (kind == "results" && it.getString(1) in active) continue
                 val text = it.getString(0)
                 bytes += text.toByteArray().size
                 if (bytes > 192*1024) break
