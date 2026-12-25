@@ -48,11 +48,16 @@ object PaRuntime {
     private var connection: String? = null
     private var waitingForNetwork = false
     val notificationTitle: String
-        get() = when {
-            connection == "online" -> "已连接 · ${host.orEmpty()}"
-            connection == "stopped" -> "连接已中断 · ${host.orEmpty()}"
-            waitingForNetwork -> "等待网络恢复后重连"
-            else -> host?.let { "正在连接 · $it" } ?: "正在恢复主机连接"
+        get() {
+            // The host's address, unknown for some PA Remote links.
+            val name = host?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            return when {
+                connection == "online" -> "已连接$name"
+                connection == "stopped" -> "连接已中断$name"
+                waitingForNetwork -> "等待网络恢复后重连"
+                host != null -> "正在连接$name"
+                else -> "正在恢复主机连接"
+            }
         }
 
     fun engine(context: Context): FlutterEngine {
