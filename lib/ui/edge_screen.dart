@@ -37,6 +37,7 @@ const _names = {
   'phone.storage': '存储空间',
   'phone.timezone': '时区',
   'phone.notifications': '读取通知内容',
+  'phone.live_activities': '行程与实时状态',
   'phone.app_usage': '应用使用时间',
   'phone.foreground_app': '当前应用',
   'phone.screen_time': '屏幕使用时间',
@@ -214,7 +215,7 @@ class _EdgeScreenState extends State<EdgeScreen> with WidgetsBindingObserver {
     final description = switch (id) {
       'runtime' => '暂停会停止自动任务与同步，保留权限选择。仍可手动发送摘要。',
       'http' => '程序可将它读取的数据发送到外部网站。',
-      'phone.notifications' => '可能包含私信、验证码和其他敏感内容。',
+      'phone.notifications' => '包括私信、验证码，以及打车、车票、航班、导航等实时状态。',
       'script' => '允许主机在已授权范围内下发和运行代码。',
       'watch' => '允许主机设置触发条件和本地动作。',
       'wake' => '自动化可上报事件并唤醒主机上的助理。',

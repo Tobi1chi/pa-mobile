@@ -65,6 +65,7 @@ class PaNotificationCounter : NotificationListenerService() {
         if (EdgeNode.current?.allowed("phone.notifications") == true) {
             notices.reset(activeNotifications?.map { it.key }.orEmpty())
         } else notices.reset()
+        EdgeNode.current?.refreshLive()
     }
 
     override fun onListenerDisconnected() {
@@ -90,6 +91,7 @@ class PaNotificationCounter : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val report = notices.record(sbn.edgeNotification(), removed)
         node.event("phone.notifications", report.getString("event"), report)
+        node.refreshLive()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

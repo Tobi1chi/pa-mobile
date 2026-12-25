@@ -50,6 +50,32 @@
 - 只清理已确认的记录。上报按设备和记录 ID 去重，旧状态不得回写覆盖较新的状态。过期唤醒与已撤销权限的数据不得补发。
 - 请求的 tool 支持 node、observe、service、script、watch。observe 使用 read、sample 或 history，service 使用 call 和 name、params。script 和 watch 使用程序或自动化管理命令，watch 的触发、条件与动作放入 automation。唯一设备可自动选择，多台设备需明确目标。
 
+## 行程与实时状态
+
+实体 `phone.live_activities` 是当前所有实时卡片的快照，涵盖打车、车票、航班、导航等，不按应用适配。它与通知正文共用「读取通知内容」授权，没有单独开关。卡片全部结束时值为空数组。
+
+来源按通知里的字段识别，不看手机品牌。媒体播放不计入。
+
+| source | 识别依据 | 覆盖 |
+| --- | --- | --- |
+| `miui.focus` | `miui.focus.param` 或自定义视图 | 小米焦点通知与超级岛 |
+| `vivo.superx` | `notification.superx.*` | vivo、iQOO 原子通知与原子岛 |
+| `notification.live` | `notification.live.*` | 华为实况窗（鸿蒙 4）、荣耀、魅族，三家共用格式，不区分品牌 |
+| `android.live_update` | Android 16 实时更新标记 | 采用标准接口的应用，不限厂商 |
+| `navigation` | 通知类别为导航 | 其余导航应用 |
+
+vivo 的字段和华为的字段来自公开接入文档及开源实现，荣耀和魅族只有社区实测，四家都没有用真机验证。OPPO 流体云的专用卡片不经过通知，读不到，只能读到应用另外发出的通知或标准实时更新。`operation` 为 2 表示应用已结束该卡片，即使系统仍在留存展示也不再列出。
+
+```json
+{"entity":"phone.live_activities","at":1797134400000,"attributes":{},"state":[{"key":"0|org.example.ride|1|null|10001","app":"org.example.ride","at":1797134399000,"source":"miui.focus","business":"taxi","orderId":"o1","lines":["司机已到达","京A·T0000"],"fields":{"baseInfo.title":"司机已到达"}}]}
+```
+
+- `business` 是应用声明的场景，如 `taxi`、`TRAIN`，取自小米的 `business`、vivo 的 `scene` 或华为的 `event`，保留原始写法，可能缺失。
+- `lines` 是去重后的可见文字，`fields` 是参数路径到值的映射。未知字段会保留，只去掉颜色、图片、点击动作和样式。
+- `customView: true` 表示应用自己绘制了卡片，参数里可能没有文字，当前版本不解析自定义视图。
+- 通知变动 300 毫秒后读取一次。文字、编号、车牌、时刻有变化时上报，两次至少间隔 20 秒，期间的变化会补报。只有距离、时长、百分比或单独的数字变化时，最多每 5 分钟上报一次。读取命令始终返回手机上的当前值。
+- 上报走配对的加密通道。待发记录和最近状态存放在不参与系统备份的应用私有目录。
+
 ## 管理入口
 
 手机本地可查看权限、运行状态和最近失败原因，暂停独立于网络。使用者控制系统授权与 Runtime 开关，远程命令无法自行扩大权限。默认不读取通知正文、位置等敏感信息。诊断记录不保存配对口令、通知正文或定位原文。
