@@ -183,9 +183,7 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
   Future<void> _refresh() async {
     final controller = PaScope.read(context);
     final ok = await controller.notifier.enabled();
-    final fullScreen = controller.androidSync == null
-        ? null
-        : await _settings.invokeMethod<bool>('fullScreenAllowed');
+    final fullScreen = await controller.androidSync?.fullScreenAllowed();
     if (!mounted) return;
     setState(() {
       _enabled = ok;
