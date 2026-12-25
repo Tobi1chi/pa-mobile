@@ -14,6 +14,7 @@ import 'package:pa_mobile/state/pa_controller.dart';
 import 'package:pa_mobile/store/thread_store.dart';
 import 'package:pa_mobile/ui/widgets/hero.dart';
 import 'package:pa_mobile/ui/app.dart';
+import 'package:pa_mobile/ui/approval_sheet.dart';
 import 'package:pa_mobile/ui/theme.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -128,7 +129,8 @@ void main() {
     // Approval sheet shows the full body and all buttons.
     await tester.tap(find.text('看全文 ›'));
     await settle(tester);
-    expect(find.textContaining('someone@example.com', findRichText: true), findsOneWidget);
+    expect(find.descendant(of: find.byType(ApprovalSheet), matching: find.textContaining('someone@example.com', findRichText: true)),
+        findsOneWidget);
     expect(find.text('要改'), findsOneWidget);
 
     await tester.runAsync(() async {

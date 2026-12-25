@@ -486,6 +486,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     _tunnel = null;
     await credentials.clear();
     await store.clear(keepAppearance: true);
+    await _clearVoiceNotes();
     await notifier.cancelAll();
     _pendingTap = null;
     avatarPath = null;
@@ -517,6 +518,18 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     notifyListeners();
   }
 
+  /// Recordings belong to the pairing they were made for (media/voice_note.dart).
+  Future<void> _clearVoiceNotes() async {
+    final root = await supportDir?.call();
+    if (root == null) return;
+    try {
+      final notes = Directory('${root.path}/voice');
+      if (await notes.exists()) await notes.delete(recursive: true);
+    } on FileSystemException {
+      // A file still in use goes with the next pairing change.
+    }
+  }
+
   /// Forget the pairing on this phone. The host keeps its side until it is
   /// removed there (protocol v1 has no app-initiated unpair).
   Future<void> unpair({String? reason}) async {
@@ -536,6 +549,7 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     await connection?.idle;
     await credentials.clear();
     await store.clear(keepAppearance: true);
+    await _clearVoiceNotes();
     await notifier.cancelAll();
     avatarPath = null;
     unpairedReason = reason;

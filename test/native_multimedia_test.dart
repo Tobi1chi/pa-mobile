@@ -214,6 +214,16 @@ void main() {
       expect(find.byType(NativeCallScreen), findsOneWidget);
       expect(find.text('我在听，直接说就行，随时可以打断我。'), findsOneWidget);
 
+      // Typing with the keyboard up keeps what she says in view.
+      await tester.tap(find.bySemanticsLabel('改成打字'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 330 * 3);
+      await tester.pump(const Duration(milliseconds: 80));
+      final caption = tester.getRect(find.text('我在听，直接说就行，随时可以打断我。'));
+      expect(caption.bottom, lessThanOrEqualTo(tester.getRect(find.text('打字跟她说…')).top));
+      tester.view.resetViewInsets();
+      await tester.tap(find.bySemanticsLabel('改成打字'));
+      await tester.pump(const Duration(milliseconds: 80));
+
       // Toggle video mode in the same screen.
       await tester.tap(find.bySemanticsLabel('开启视频'));
       await tester.pump(const Duration(milliseconds: 80));

@@ -182,42 +182,47 @@ class _NativeCallScreenState extends State<NativeCallScreen> with SingleTickerPr
       _ => null,
     };
     final speaking = snap.speaker == CallSpeakerMode.assistantSpeaking;
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          const SizedBox(height: 52),
-          Semantics(
-            button: speaking,
-            label: speaking ? '打断她' : null,
-            child: GestureDetector(
-              onTap: speaking ? () => unawaited(widget.session.interrupt()) : null,
-              child: _CallOrb(spin: _spin, level: widget.session.audioLevel, muted: snap.muted),
+    return LayoutBuilder(builder: (context, box) {
+      // With the keyboard up the full-size orb would push her reply off screen.
+      final tight = box.maxHeight < 400;
+      final orb = _CallOrb(spin: _spin, level: widget.session.audioLevel, muted: snap.muted);
+      return SingleChildScrollView(
+        child: Column(
+          children: [
+            SizedBox(height: tight ? 24 : 52),
+            Semantics(
+              button: speaking,
+              label: speaking ? '打断她' : null,
+              child: GestureDetector(
+                onTap: speaking ? () => unawaited(widget.session.interrupt()) : null,
+                child: tight ? SizedBox.square(dimension: 88, child: FittedBox(child: orb)) : orb,
+              ),
             ),
-          ),
-          const SizedBox(height: 40),
-          if (status != null || snap.notice != null) ...[
-            Text(snap.notice ?? status!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: t.muted)),
-            const SizedBox(height: 10),
+            SizedBox(height: tight ? 20 : 40),
+            if (status != null || snap.notice != null) ...[
+              Text(snap.notice ?? status!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: t.muted)),
+              const SizedBox(height: 10),
+            ],
+            if (snap.assistantCaption.isNotEmpty)
+              Text(
+                snap.assistantCaption,
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 22, height: 32 / 22, fontWeight: FontWeight.w600, letterSpacing: -.2, color: t.ink),
+              ),
+            if (snap.userCaption.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _UserCaption(text: snap.userCaption, live: snap.speaker == CallSpeakerMode.userSpeaking),
+            ],
+            if (snap.tasks.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              _TaskListCard(tasks: snap.tasks, onCancel: widget.session.cancelTask),
+            ],
           ],
-          if (snap.assistantCaption.isNotEmpty)
-            Text(
-              snap.assistantCaption,
-              textAlign: TextAlign.center,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 22, height: 32 / 22, fontWeight: FontWeight.w600, letterSpacing: -.2, color: t.ink),
-            ),
-          if (snap.userCaption.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _UserCaption(text: snap.userCaption, live: snap.speaker == CallSpeakerMode.userSpeaking),
-          ],
-          if (snap.tasks.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _TaskListCard(tasks: snap.tasks, onCancel: widget.session.cancelTask),
-          ],
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
   Widget _buildVideoStage(BuildContext context, PaTokens t, CallMediaSnapshot snap) {

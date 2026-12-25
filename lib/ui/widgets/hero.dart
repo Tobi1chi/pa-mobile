@@ -15,6 +15,7 @@ class HeroCard extends StatelessWidget {
     required this.tone,
     required this.tag,
     required this.tagIcon,
+    this.tagTrailing,
     required this.title,
     this.subtitle,
     required this.actions,
@@ -28,6 +29,9 @@ class HeroCard extends StatelessWidget {
   final HeroTone tone;
   final String tag;
   final PaIconData tagIcon;
+
+  /// Sits next to the tag (the counter when several things wait).
+  final Widget? tagTrailing;
   final String title;
   final String? subtitle;
   final List<Widget> actions;
@@ -103,7 +107,13 @@ class HeroCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TagChip(tag, fg: tagFg, bg: tagBg, icon: tagIcon),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 80),
+                      child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        TagChip(tag, fg: tagFg, bg: tagBg, icon: tagIcon),
+                        ?tagTrailing,
+                      ]),
+                    ),
                     const SizedBox(height: 10),
                     Padding(
                       padding: const EdgeInsets.only(right: 90),
@@ -113,6 +123,8 @@ class HeroCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 2, right: 80),
                         child: Text(subtitle!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 14, height: 20 / 14, color: Color(0xD1FFFFFF))),
                       ),
                     const SizedBox(height: 14),

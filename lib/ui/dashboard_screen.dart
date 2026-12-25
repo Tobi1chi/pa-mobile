@@ -529,7 +529,7 @@ class _ApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
     final a = item.approval;
-    final summary = ParsedApproval(a.body).summary ?? '';
+    final summary = ParsedApproval(a.body, title: a.title).summary ?? '';
     return _CardShell(
       waiting: true,
       gap: 8,

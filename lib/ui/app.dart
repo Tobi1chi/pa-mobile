@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../media/browser_media.dart';
@@ -306,7 +307,7 @@ class _PaAppState extends State<PaApp> {
           scaffoldMessengerKey: _messenger,
           builder: (context, child) {
             final call = _activeCall;
-            return Stack(
+            final pages = Stack(
               fit: StackFit.expand,
               children: [
                 child!,
@@ -335,6 +336,12 @@ class _PaAppState extends State<PaApp> {
                     ),
                 ],
               ],
+            );
+            // Full-screen pages (camera, pictures, calls) switch the status bar
+            // to light icons. This is what it returns to.
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+              child: pages,
             );
           },
           home: const _Root(),
