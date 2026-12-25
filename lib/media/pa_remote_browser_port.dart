@@ -343,8 +343,8 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
       'kind': kind,
       'x': event.nx * _remoteWidth,
       'y': event.ny * _remoteHeight,
-      if (event.kind == BrowserPointerKind.scroll) 'dx': event.deltaX,
-      if (event.kind == BrowserPointerKind.scroll) 'dy': event.deltaY,
+      if (event.kind == BrowserPointerKind.scroll) 'dx': event.deltaX * _remoteWidth,
+      if (event.kind == BrowserPointerKind.scroll) 'dy': event.deltaY * _remoteHeight,
     });
     _input(leaseId, payload);
   }
@@ -355,6 +355,10 @@ class PaRemoteBrowserMediaPort implements BrowserMediaPort {
     final payload = jsonEncode({'kind': 'text', 'text': text});
     _input(leaseId, payload);
   }
+
+  @override
+  Future<void> sendKey(String leaseId, BrowserKey key) async =>
+      _input(leaseId, jsonEncode({'kind': 'key', 'key': key.key}));
 
   @override
   Widget buildVideoSurface(BuildContext context, BrowserMediaSnapshot snapshot) {

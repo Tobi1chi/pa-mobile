@@ -166,6 +166,18 @@ void main() {
       await tester.tap(find.bySemanticsLabel('发到网页'));
       await tester.pumpAndSettle();
       expect(port.recordedTexts, ['123456']);
+      await tester.tap(find.text('删一个字'));
+      await tester.tap(find.text('回车'));
+      expect(port.recordedKeys, [BrowserKey.backspace, BrowserKey.enter]);
+
+      // Dragging up over the picture scrolls the page down by the same share.
+      final surface = find.byType(InteractiveViewer);
+      await tester.drag(surface, const Offset(0, -60));
+      await tester.pumpAndSettle();
+      final scrolls = port.recordedPointers.where((e) => e.kind == BrowserPointerKind.scroll);
+      expect(scrolls, isNotEmpty);
+      expect(scrolls.fold<double>(0, (sum, e) => sum + e.deltaY), greaterThan(.1));
+      expect(port.recordedPointers.where((e) => e.kind == BrowserPointerKind.tap), isEmpty);
 
       // Hand back -> returns to read-only.
       await tester.tap(find.text('好了，交还给她'));

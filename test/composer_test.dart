@@ -96,6 +96,12 @@ void main() {
         expect(openableLink(bad), isNull, reason: '$bad');
       }
     });
+
+    test('addresses of the host itself are told apart', () {
+      expect(isHostOnlyLink(Uri.parse('http://127.0.0.1:6087/vnc.html?autoconnect=1')), isTrue);
+      expect(isHostOnlyLink(Uri.parse('http://localhost:8080')), isTrue);
+      expect(isHostOnlyLink(Uri.parse('https://a.example/127.0.0.1')), isFalse);
+    });
   });
 
   test('only a double tilde strikes text out', () {

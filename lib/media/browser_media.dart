@@ -80,6 +80,15 @@ class BrowserLease {
 
 enum BrowserPointerKind { tap, longPress, scroll }
 
+/// Keys the page needs beside plain text; [key] is the DOM key name.
+enum BrowserKey {
+  enter('Enter'),
+  backspace('Backspace');
+
+  const BrowserKey(this.key);
+  final String key;
+}
+
 @immutable
 class BrowserPointerEvent {
   const BrowserPointerEvent({
@@ -94,6 +103,8 @@ class BrowserPointerEvent {
   final double nx;
   final double ny;
   final BrowserPointerKind kind;
+
+  /// How far to scroll, in the same units: 1.0 is a whole viewport.
   final double deltaX;
   final double deltaY;
 }
@@ -163,6 +174,7 @@ abstract class BrowserMediaPort {
   Future<void> handBack(String leaseId);
   Future<void> sendPointer(String leaseId, BrowserPointerEvent event);
   Future<void> sendText(String leaseId, String text);
+  Future<void> sendKey(String leaseId, BrowserKey key);
   Future<void> dispose();
 
   /// Builds the live video surface (e.g. a native decoder texture).
@@ -313,6 +325,12 @@ class BrowserSessionController extends ChangeNotifier {
     return true;
   }
 
+  Future<bool> sendKey(BrowserKey key) async {
+    if (!canWrite) return false;
+    await _port.sendKey(_snapshot.lease!.leaseId, key);
+    return true;
+  }
+
   Future<bool> injectPendingSmsCode() async {
     final code = pendingSmsCode;
     if (!canWrite || code == null) return false;
@@ -348,6 +366,7 @@ class DemoBrowserMediaPort implements BrowserMediaPort {
   late BrowserMediaSnapshot _current;
   final List<BrowserPointerEvent> recordedPointers = [];
   final List<String> recordedTexts = [];
+  final List<BrowserKey> recordedKeys = [];
   int _leaseSeq = 0;
   bool _disposed = false;
 
@@ -467,6 +486,12 @@ class DemoBrowserMediaPort implements BrowserMediaPort {
   Future<void> sendText(String leaseId, String text) async {
     if (_current.lease?.leaseId != leaseId) return;
     recordedTexts.add(text);
+  }
+
+  @override
+  Future<void> sendKey(String leaseId, BrowserKey key) async {
+    if (_current.lease?.leaseId != leaseId) return;
+    recordedKeys.add(key);
   }
 
   @override
