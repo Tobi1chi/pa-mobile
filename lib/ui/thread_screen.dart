@@ -13,7 +13,7 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/gestures.dart' show LongPressGestureRecognizer;
+import 'package:flutter/gestures.dart' show LongPressGestureRecognizer, TapGestureRecognizer;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,6 +21,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../media/voice_note.dart';
 import '../net/connection.dart';
+import '../state/host_settings.dart';
 import '../state/pa_controller.dart';
 import '../store/thread_store.dart';
 import '../util/mime.dart';
@@ -31,6 +32,7 @@ import 'dashboard_screen.dart';
 import 'format.dart';
 import 'menu_sheet.dart';
 import 'pa_selectors.dart';
+import 'quick_settings.dart';
 import 'share_sheet.dart';
 import 'theme.dart';
 import 'ticker.dart';
@@ -364,9 +366,13 @@ class _StatusState {
     this.dot,
     this.waitingKey,
     this.waitingCount = 0,
+    this.stoppable = false,
   });
   final String text;
   final bool dots;
+
+  /// She is busy and can be interrupted from here.
+  final bool stoppable;
   final Color? dot;
   final String? waitingKey;
   final int waitingCount;
@@ -398,8 +404,9 @@ class _StatusState {
       );
     }
     if (!c.isOnline) return const _StatusState(text: '正在连接…', dots: true);
-    if (c.typing) return const _StatusState(text: '正在输入…', dots: true);
-    if (c.activity != null) return _StatusState(text: c.activity!, dots: true);
+    if (c.stopping) return const _StatusState(text: '正在停下…', dots: true);
+    if (c.typing) return _StatusState(text: '正在输入…', dots: true, stoppable: c.canStop);
+    if (c.activity != null) return _StatusState(text: c.activity!, dots: true, stoppable: c.canStop);
     return const _StatusState(text: '在线', dot: Pa.green);
   }
 
@@ -410,10 +417,11 @@ class _StatusState {
       other.dots == dots &&
       other.dot == dot &&
       other.waitingKey == waitingKey &&
-      other.waitingCount == waitingCount;
+      other.waitingCount == waitingCount &&
+      other.stoppable == stoppable;
 
   @override
-  int get hashCode => Object.hash(text, dots, dot, waitingKey, waitingCount);
+  int get hashCode => Object.hash(text, dots, dot, waitingKey, waitingCount, stoppable);
 }
 
 class _ActivityPill extends StatelessWidget {
@@ -453,7 +461,30 @@ class _ActivityPill extends StatelessWidget {
         ],
       ),
     );
-    return Semantics(liveRegion: true, child: pill);
+    final status = Semantics(liveRegion: true, child: pill);
+    if (!s.stoppable) return status;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(child: status),
+      Pressable(
+        key: const ValueKey('stop'),
+        semanticLabel: '停下她正在做的事',
+        largeTarget: true,
+        onTap: () => stopHer(context),
+        child: ExcludeSemantics(
+          child: Container(
+            height: 32,
+            margin: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(16)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 9, height: 9, decoration: BoxDecoration(color: t.onInk, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 6),
+              Text('停下', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.onInk)),
+            ]),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -934,13 +965,21 @@ class Composer extends StatefulWidget {
   State<Composer> createState() => ComposerState();
 }
 
-class ComposerState extends State<Composer> {
+class ComposerState extends State<Composer> with WidgetsBindingObserver {
   final _text = TextEditingController();
   final _focus = FocusNode();
   final List<OutgoingFile> _files = [];
   (String, String)? _replyTo;
   bool _sending = false;
   bool _hasText = false;
+
+  /// Resting: a single line that is tapped to type and held to talk. Once she
+  /// types, or anything is waiting to be sent, it is an ordinary text field.
+  bool get _resting => _nothingWritten && !_focus.hasFocus;
+  bool get _nothingWritten => _blank && _files.isEmpty && _replyTo == null;
+  bool _blank = true;
+  bool _keyboard = false;
+  final _field = GlobalKey();
 
   static const _draftKey = 'ui.draft';
   Timer? _draftTimer;
@@ -955,6 +994,9 @@ class ComposerState extends State<Composer> {
   void initState() {
     super.initState();
     _restoreDraft();
+    _blank = _text.text.isEmpty;
+    _focus.addListener(_onFocusChange);
+    WidgetsBinding.instance.addObserver(this);
     _lifecycle = AppLifecycleListener(onHide: () {
       _draftTimer?.cancel();
       _saveDraft();
@@ -963,11 +1005,27 @@ class ComposerState extends State<Composer> {
     // Only flip the send/voice key when emptiness changes, not per keystroke.
     _text.addListener(() {
       final has = _text.text.trim().isNotEmpty;
-      if (has != _hasText) setState(() => _hasText = has);
+      final blank = _text.text.isEmpty;
+      if (has != _hasText || blank != _blank) {
+        setState(() {
+          _hasText = has;
+          _blank = blank;
+        });
+      }
       if (_text.text != _savedText) _draftChanged();
     });
     ComposerFocus.target.addListener(_onFocusRequest);
     ComposerFill.target.addListener(_onFillRequest);
+  }
+
+  void _onFocusChange() => setState(() {});
+
+  /// Back hides the keyboard but leaves the field focused, where holding pastes.
+  @override
+  void didChangeMetrics() {
+    final keyboard = View.of(context).viewInsets.bottom > 0;
+    if (_keyboard && !keyboard && _nothingWritten) _focus.unfocus();
+    _keyboard = keyboard;
   }
 
   void _onFillRequest() {
@@ -983,6 +1041,7 @@ class ComposerState extends State<Composer> {
     ComposerFill.target.removeListener(_onFillRequest);
     // The store may already belong to another pairing, so nothing is saved here.
     _draftTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     _holding = false;
     _takeLimit?.cancel();
@@ -1050,6 +1109,18 @@ class ComposerState extends State<Composer> {
 
   // ---- voice messages ------------------------------------------------------
 
+  // The placeholder explains the gesture until it has been used a few times.
+  static const _learntKey = 'ui.voiceNotes';
+  static const _learntAfter = 3;
+
+  int get _voiceNotesSent => int.tryParse(PaScope.read(context).store.meta(_learntKey) ?? '') ?? 0;
+
+  void _countVoiceNote() {
+    final sent = _voiceNotesSent;
+    if (sent >= _learntAfter) return;
+    setState(() => unawaited(PaScope.read(context).store.setMeta(_learntKey, '${sent + 1}')));
+  }
+
   void _tell(String message) {
     if (mounted) showHint(ScaffoldMessenger.of(context), message);
   }
@@ -1065,7 +1136,8 @@ class ComposerState extends State<Composer> {
   }
 
   Future<void> _beginVoice() async {
-    if (_take != null || _holding || _sending) return;
+    if (_take != null || _holding) return;
+    if (_sending) return _tell('上一条还在发，稍等一下');
     _holding = true;
     final recorder = VoiceNoteRecorder.create();
     final take = VoiceTake(recorder);
@@ -1128,6 +1200,7 @@ class ComposerState extends State<Composer> {
     final pairing = c.pairing;
     try {
       await c.sendMessage('', files: [note]);
+      if (mounted && identical(pairing, c.pairing)) _countVoiceNote();
     } on SendException catch (e) {
       _tell(e.message);
       // Keep the recording next to whatever is being written.
@@ -1140,8 +1213,54 @@ class ComposerState extends State<Composer> {
 
   bool get _hasContent => _hasText || _files.isNotEmpty;
 
+  // ---- commands: "/" changes settings on the host, nothing goes to the chat -
+
+  /// Null while an ordinary message is being written.
+  QuickInput? get _command => _files.isEmpty && _replyTo == null ? QuickInput.parse(_text.text) : null;
+  bool _applying = false;
+
+  void _setText(String text) =>
+      _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+
+  Future<void> _runCommand(QuickInput input) async {
+    if (_applying) return;
+    final command = input.command;
+    if (command == null) {
+      if (input.name.isEmpty) return;
+      if (input.matches.length == 1) return _setText('/${input.matches.first.name} ');
+      final meant = input.suggestion;
+      return _tell(meant == null ? '没有 /${input.name} 这个命令' : '没有 /${input.name}，是不是 /${meant.name}？');
+    }
+    final arg = input.arg ?? '';
+    final typed = _text.text;
+    if (command == QuickCommand.stop) {
+      if (arg.isNotEmpty) return _tell(noMatch(command, arg));
+      setState(() => _applying = true);
+      final done = await stopHer(context);
+      if (!mounted) return;
+      setState(() => _applying = false);
+      if (done && _text.text == typed) _text.clear();
+      return;
+    }
+    if (arg.isEmpty) return _setText('/${command.name} ');
+    setState(() => _applying = true);
+    try {
+      final c = PaScope.read(context);
+      final settings = await c.loadHostSettings();
+      if (!mounted) return;
+      final options = matchOptions(command, settings, clock.now(), arg);
+      if (options.length != 1) return _tell(options.isEmpty ? noMatch(command, arg) : '有几个都对得上，点一个');
+      if (await applyQuickOption(context, options.single) && mounted && _text.text == typed) _text.clear();
+    } on Exception catch (e) {
+      _tell(settingsProblem(e));
+    } finally {
+      if (mounted) setState(() => _applying = false);
+    }
+  }
+
   Future<void> _send() async {
     if (!_hasContent || _sending) return;
+    if (_command case final input?) return _runCommand(input);
     final c = PaScope.read(context);
     final draft = _text.value;
     final files = List.of(_files);
@@ -1197,12 +1316,22 @@ class ComposerState extends State<Composer> {
                 PaRow(title: '相册', disc: (PaIcons.image, Disc.indigo), onTap: () => Navigator.pop(ctx, 'image')),
                 PaRow(title: '文件', disc: (PaIcons.file, Disc.grey), onTap: () => Navigator.pop(ctx, 'file')),
               ]),
+              const SizedBox(height: 12),
+              RowGroup(children: [
+                PaRow(
+                  title: '快捷设置',
+                  subtitle: '也可以直接打 /',
+                  disc: (PaIcons.gear, Disc.grey),
+                  onTap: () => Navigator.pop(ctx, 'settings'),
+                ),
+              ]),
             ],
           ),
         ),
       ),
     );
     if (choice == null || !mounted) return;
+    if (choice == 'settings') return showQuickSettings(context);
     if (choice == 'camera') {
       final path = await Navigator.of(context).push(MaterialPageRoute<String>(
         fullscreenDialog: true,
@@ -1255,13 +1384,96 @@ class ComposerState extends State<Composer> {
     _focus.requestFocus();
   }
 
-  /// 「提醒我」「记一下」 pre-fill the opening words.
-  void _prefill(String opening) {
-    final cur = _text.text;
-    final next = opening + cur.replaceFirst(RegExp(r'^(提醒我 |记一下：)'), '');
-    _text.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
-    _focus.requestFocus();
-  }
+  /// Follows the text on its own, so typing does not rebuild the composer.
+  Widget _commandList(PaTokens t) => ValueListenableBuilder(
+        valueListenable: _text,
+        builder: (context, _, _) {
+          final input = _command;
+          if (input == null || input.command == null && input.matches.isEmpty) return const SizedBox.shrink();
+          final media = MediaQuery.of(context);
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: QuickSettingsList(
+                input: input,
+                maxHeight: ((media.size.height - media.viewInsets.bottom) * .4).clamp(60, 260),
+                onCommand: (c) => _setText('/${c.name} '),
+                onDone: _text.clear,
+              ),
+            ),
+            Divider(height: 1, thickness: 1, color: t.divider),
+            const SizedBox(height: 10),
+          ]);
+        },
+      );
+
+  Widget _input(PaTokens t, String hint) => Container(
+        key: _field,
+        padding: const EdgeInsets.only(left: 6),
+        // maxLines: 1 also filters out pasted line breaks. Limit the
+        // viewport only so a short screen still accepts multiline text.
+        constraints: widget.maxLines == 1
+            ? BoxConstraints(maxHeight: MediaQuery.textScalerOf(context).scale(PaText.input.fontSize!) * PaText.input.height! + 4)
+            : null,
+        child: TextField(
+          controller: _text,
+          focusNode: _focus,
+          minLines: 1,
+          maxLines: widget.maxLines == 1 ? 2 : widget.maxLines,
+          textInputAction: TextInputAction.newline,
+          style: PaText.input.copyWith(color: t.ink),
+          cursorColor: t.accent,
+          decoration: InputDecoration(
+            isCollapsed: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 2),
+            border: InputBorder.none,
+            hintText: hint,
+            hintMaxLines: 1,
+            hintStyle: PaText.input.copyWith(color: t.placeholder, overflow: TextOverflow.ellipsis),
+          ),
+        ),
+      );
+
+  Widget _plusButton(PaTokens t) => RoundButton(
+        largeTarget: true,
+        icon: PaIcons.plus,
+        label: '更多',
+        size: 36,
+        iconSize: 18,
+        bg: t.card,
+        fg: t.text2,
+        shadow: const [],
+        border: Border.all(color: t.hairline),
+        onTap: _attach,
+      );
+
+  Widget _sendOrCall(PaTokens t, {required bool offline, required bool online}) => AnimatedSwitcher(
+        key: const ValueKey('send-or-call'),
+        duration: const Duration(milliseconds: 160),
+        transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+        child: _hasContent || _sending
+            ? RoundButton(
+                key: const ValueKey('send'),
+                largeTarget: true,
+                icon: PaIcons.arrowUp,
+                label: '发送',
+                iconSize: 18,
+                bg: t.ink,
+                fg: t.onInk,
+                shadow: Pa.buttonShadow,
+                onTap: _sending || _applying ? null : _send,
+              )
+            : RoundButton(
+                key: const ValueKey('call'),
+                largeTarget: true,
+                icon: PaIcons.phone,
+                label: offline ? '通话（离线不可用）' : '和她通话',
+                bg: online ? t.ink : (t.isDark ? t.fill : const Color(0xFFE2E2EA)),
+                fg: online ? t.onInk : t.placeholder,
+                shadow: online ? Pa.buttonShadow : const [],
+                onTap: online ? () => PaScope.startNativeCall(context) : null,
+              ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1269,13 +1481,51 @@ class ComposerState extends State<Composer> {
     return PaSelector<(bool, bool, String)>(
       selector: (c) => (c.isOffline, c.isOnline, c.agentName),
       builder: (context, s, _) {
-        final offline = s.$1;
-        final online = s.$2;
+        final button = _sendOrCall(t, offline: s.$1, online: s.$2);
+        final greeting = '跟${s.$3 == '她' ? '猫猫' : s.$3}说点什么…';
+        final take = _take;
+        if (_resting || take != null) {
+          final hint = _voiceNotesSent < _learntAfter ? '点一下打字，按住说话' : greeting;
+          return PaComposerSurface(
+            padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (take == null) _plusButton(t),
+                Expanded(
+                  // Same place in the tree throughout: replacing it would drop
+                  // the finger that is holding it.
+                  key: const ValueKey('hold'),
+                  child: _HoldToTalk(
+                    label: take == null ? hint : null,
+                    onTap: _focus.requestFocus,
+                    onStart: _beginVoice,
+                    onMove: (dy) => _take?.cancelling.value = dy < -64,
+                    onEnd: _endVoice,
+                    onCancel: () => _endVoice(discard: true),
+                    child: take != null
+                        ? Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: VoiceTakeBar(take: take))
+                        : ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              heightFactor: 1,
+                              child: IgnorePointer(child: _input(t, hint)),
+                            ),
+                          ),
+                  ),
+                ),
+                if (take == null) ...[const SizedBox(width: 6), button],
+              ],
+            ),
+          );
+        }
         return PaComposerSurface(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _commandList(t),
               if (_replyTo != null)
                 _ContextChip(
                   label: '说说「${_replyTo!.$2}」要改哪里',
@@ -1302,108 +1552,9 @@ class ComposerState extends State<Composer> {
                     ],
                   )),
                 ),
-              if (_take case final take?)
-                Padding(
-                  key: const ValueKey('take'),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: VoiceTakeBar(take: take),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.only(left: 6),
-                  // maxLines: 1 also filters out pasted line breaks. Limit the
-                  // viewport only so a short screen still accepts multiline text.
-                  constraints: widget.maxLines == 1
-                      ? BoxConstraints(maxHeight: MediaQuery.textScalerOf(context).scale(PaText.input.fontSize!) * PaText.input.height! + 4)
-                      : null,
-                  child: TextField(
-                    controller: _text,
-                    focusNode: _focus,
-                    minLines: 1,
-                    maxLines: widget.maxLines == 1 ? 2 : widget.maxLines,
-                    textInputAction: TextInputAction.newline,
-                    style: PaText.input.copyWith(color: t.ink),
-                    cursorColor: t.accent,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 2),
-                      border: InputBorder.none,
-                      hintText: '跟${s.$3 == '她' ? '猫猫' : s.$3}说点什么…',
-                      hintStyle: PaText.input.copyWith(color: t.placeholder),
-                    ),
-                  ),
-                ),
+              _input(t, greeting),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  if (_take != null) const Spacer() else ...[
-                    RoundButton(
-                      largeTarget: true,
-                      icon: PaIcons.plus,
-                      label: '添加图片或文件',
-                      size: 36,
-                      iconSize: 18,
-                      bg: t.card,
-                      fg: t.text2,
-                      shadow: const [],
-                      border: Border.all(color: t.hairline),
-                      onTap: _attach,
-                    ),
-                    const SizedBox(width: 2),
-                    Expanded(child: LayoutBuilder(builder: (context, limits) {
-                      final compact = limits.maxWidth < 100 + 6 * MediaQuery.textScalerOf(context).scale(13);
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(children: [
-                          PaButton('提醒我', kind: BtnKind.outline, largeTarget: true, height: 36, fontSize: 13,
-                              padding: compact ? 8 : 12, icon: compact ? null : PaIcons.bell,
-                              onTap: () => _prefill('提醒我 ')),
-                          const SizedBox(width: 8),
-                          PaButton('记一下', kind: BtnKind.outline, largeTarget: true, height: 36, fontSize: 13,
-                              padding: compact ? 8 : 12, icon: compact ? null : PaIcons.note,
-                              onTap: () => _prefill('记一下：')),
-                        ]),
-                      );
-                    })),
-                  ],
-                  const SizedBox(width: 6),
-                  AnimatedSwitcher(
-                    key: const ValueKey('send-or-voice'),
-                    duration: const Duration(milliseconds: 160),
-                    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                    child: _hasContent || _sending
-                        ? RoundButton(
-                            key: const ValueKey('send'),
-                            largeTarget: true,
-                            icon: PaIcons.arrowUp,
-                            label: '发送',
-                            iconSize: 18,
-                            bg: t.ink,
-                            fg: t.onInk,
-                            shadow: Pa.buttonShadow,
-                            onTap: _sending ? null : _send,
-                          )
-                        // One key for both states: replacing the button would
-                        // drop the finger that is holding it.
-                        : _HoldToTalk(
-                            key: const ValueKey('voice'),
-                            onStart: _beginVoice,
-                            onMove: (dy) => _take?.cancelling.value = dy < -64,
-                            onEnd: _endVoice,
-                            onCancel: () => _endVoice(discard: true),
-                            child: RoundButton(
-                              largeTarget: true,
-                              icon: _take != null ? PaIcons.mic : PaIcons.wave,
-                              label: offline ? '通话（离线不可用）' : '和她通话',
-                              bg: _take != null ? t.accent : online ? t.ink : (t.isDark ? t.fill : const Color(0xFFE2E2EA)),
-                              fg: _take != null ? Colors.white : online ? t.onInk : t.placeholder,
-                              shadow: online ? Pa.buttonShadow : const [],
-                              onTap: online ? () => PaScope.startNativeCall(context) : null,
-                            ),
-                          ),
-                  ),
-                ],
-              ),
+              Row(children: [_plusButton(t), const Spacer(), button]),
             ],
           ),
         );
@@ -1412,36 +1563,49 @@ class ComposerState extends State<Composer> {
   }
 }
 
-/// Tap goes to the child; holding for 0.3 s starts a recording.
+/// Tap to type; holding for 0.3 s starts a recording.
 class _HoldToTalk extends StatelessWidget {
   const _HoldToTalk({
-    super.key,
     required this.child,
+    required this.label,
+    required this.onTap,
     required this.onStart,
     required this.onMove,
     required this.onEnd,
     required this.onCancel,
   });
   final Widget child;
+
+  /// Read out instead of the child, unless null.
+  final String? label;
+  final VoidCallback onTap;
   final VoidCallback onStart;
   final ValueChanged<double> onMove;
   final VoidCallback onEnd;
   final VoidCallback onCancel;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        onLongPressHint: '按住说话',
-        child: RawGestureDetector(
-          gestures: {
-            LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-              () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 300)),
-              (r) => r
-                ..onLongPressStart = ((_) => onStart())
-                ..onLongPressMoveUpdate = ((d) => onMove(d.offsetFromOrigin.dy))
-                ..onLongPressEnd = ((_) => onEnd())
-                ..onLongPressCancel = onCancel,
-            ),
-          },
+  Widget build(BuildContext context) => RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+            TapGestureRecognizer.new,
+            (r) => r.onTap = onTap,
+          ),
+          LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+            () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 300)),
+            (r) => r
+              ..onLongPressStart = ((_) => onStart())
+              ..onLongPressMoveUpdate = ((d) => onMove(d.offsetFromOrigin.dy))
+              ..onLongPressEnd = ((_) => onEnd())
+              ..onLongPressCancel = onCancel,
+          ),
+        },
+        child: Semantics(
+          label: label,
+          onTapHint: label == null ? null : '打字',
+          onLongPressHint: label == null ? null : '说话',
+          excludeSemantics: label != null,
           child: child,
         ),
       );

@@ -1,15 +1,18 @@
 // 设置首页 (NewSetHome), 通知与来电 (NewSettings) and 连接与配对.
 //
-// 勿扰、急事名单、早报和备选通道 live on the host. The phone shows the values
-// the host has shared (meta `host.*`) and otherwise points to the computer.
+// 勿扰、急事名单、早报和备选通道 live on the host. 勿扰 can be changed from
+// here; the others show what the host has shared (meta `host.*`) and otherwise
+// point to the computer.
 
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/connection.dart';
+import '../state/host_settings.dart';
 import '../state/pa_controller.dart';
 import 'app.dart';
 import 'edge_screen.dart';
@@ -19,6 +22,7 @@ import 'memory_screen.dart';
 import 'menu_sheet.dart';
 import 'pa_selectors.dart';
 import 'personal_settings_screen.dart';
+import 'quick_settings.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -28,7 +32,8 @@ void _hostOwned(BuildContext context) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(const SnackBar(content: Text('这项在电脑上的 PA 设置里改')));
 
-String? _quietHours(PaController c) => c.store.meta('host.quietHours');
+/// Null until this host has reported it.
+String? _quietHours(PaController c) => c.hostSettings?.quietLabel(clock.now());
 
 const callFrequencies = ['不打', '少', '适中', '多'];
 const _frequencyNotes = ['她不会主动打来', '约一周 1 次', '约一周 2–3 次', '差不多每天一次'];
@@ -49,7 +54,7 @@ class SettingsHomeScreen extends StatelessWidget {
     return PaSelector<(String, String, String, String, int?, bool)>(
       selector: (c) => (
         switch (_quietHours(c)) {
-          final q? => '勿扰 ${q.split(RegExp(r'\s*[–-]\s*')).first}',
+          final q? when q != '关' => '勿扰 · $q',
           _ => '想你来电 · ${callFrequencies[callFrequency(c)]}',
         },
         '${{for (final k in ['4', 'gentle', '3']) c.store.meta('ui.sound.$k') ?? k}.length} 种铃声',
@@ -151,6 +156,17 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    unawaited(_loadHostSettings());
+  }
+
+  Future<void> _loadHostSettings() async {
+    final c = PaScope.read(context);
+    if (c.pairing?.remote == null || !c.isOnline) return;
+    try {
+      await c.loadHostSettings();
+    } on Exception {
+      // The last known value, or a pointer to the computer, stays on screen.
+    }
   }
 
   @override
@@ -226,8 +242,8 @@ class _NotifySettingsScreenState extends State<NotifySettingsScreen> with Widget
             title: '勿扰',
             value: quiet ?? '在电脑上设置',
             minHeight: 52,
-            chevron: false,
-            onTap: () => _hostOwned(context),
+            chevron: quiet != null,
+            onTap: () => quiet == null ? _hostOwned(context) : showQuickSettings(context, QuickCommand.quiet),
           ),
           PaRow(
             title: '开会时也算勿扰',

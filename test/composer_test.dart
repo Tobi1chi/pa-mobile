@@ -14,6 +14,7 @@ import 'package:pa_mobile/net/host_api.dart';
 import 'package:pa_mobile/notify/notifier.dart';
 import 'package:pa_mobile/protocol/frames.dart';
 import 'package:pa_mobile/state/credentials.dart';
+import 'package:pa_mobile/state/host_settings.dart';
 import 'package:pa_mobile/state/pa_controller.dart';
 import 'package:pa_mobile/store/thread_store.dart';
 import 'package:pa_mobile/ui/app.dart';
@@ -21,6 +22,7 @@ import 'package:pa_mobile/ui/approval_sheet.dart';
 import 'package:pa_mobile/ui/image_viewer.dart';
 import 'package:pa_mobile/ui/links.dart';
 import 'package:pa_mobile/ui/message_actions.dart';
+import 'package:pa_mobile/ui/widgets/common.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fakes.dart';
@@ -56,6 +58,55 @@ class _FakeRecorder implements VoiceNoteRecorder {
   Future<void> cancel() async => log.add('cancel');
   @override
   Future<void> dispose() async => log.add('dispose');
+}
+
+/// A host that answers the settings request; everything else is real.
+class _SettingsHost extends PaController {
+  _SettingsHost({required super.credentials, required super.openStore, required super.api, required super.notifier, super.connector});
+  final changes = <Map<String, dynamic>>[];
+  Object? failure;
+  String model = 'a/flash';
+  String? until;
+  int cap = 5;
+  int stops = 0;
+  Map<String, Object> stopResult = {'stopped': true, 'workers': 0, 'background': 0, 'settled': true};
+  Completer<void>? stopGate;
+
+  @override
+  bool get canStop => true;
+
+  @override
+  Future<Uint8List> mobileRequest(String path, {Uint8List? bytes}) async {
+    if (failure != null) throw failure!;
+    if (path == '/pa-app/mobile/stop') {
+      expect(bytes, isNotNull);
+      stops++;
+      await stopGate?.future;
+      return utf8.encode(jsonEncode(stopResult));
+    }
+    expect(path, '/pa-app/mobile/settings');
+    if (bytes != null) {
+      final change = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      changes.add(change);
+      model = change['model'] as String? ?? model;
+      cap = change['dailyNotifyCap'] as int? ?? cap;
+      if (change['quietMinutes'] case final int m) {
+        until = m == 0 ? null : DateTime.now().add(Duration(minutes: m)).toUtc().toIso8601String();
+      }
+    }
+    return utf8.encode(jsonEncode({
+      'model': {
+        'current': model,
+        'options': [
+          {'id': 'a/flash', 'name': 'Flash', 'provider': '甲'},
+          {'id': 'a/pro', 'name': 'Pro', 'provider': '甲'},
+          {'id': 'b/pro-max', 'name': 'Pro Max', 'provider': '乙'},
+        ],
+      },
+      'quiet': {'enabled': false, 'start': '23:30', 'end': '07:30', 'until': until},
+      'dailyNotifyCap': cap,
+    }));
+  }
 }
 
 class _Uploads extends HostApi {
@@ -149,14 +200,14 @@ void main() {
   late _Uploads api;
   late FakeConnector connector;
 
-  Future<PaController> open(WidgetTester tester, {bool online = true, Future<void> Function(PaController c)? seed}) async {
+  Future<_SettingsHost> open(WidgetTester tester, {bool online = true, Future<void> Function(PaController c)? seed}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final creds = MemoryCredentialStore();
     await creds.save(Pairing(baseUrl: Uri.parse('https://host.example'), token: 't', device: testDevice));
     connector = FakeConnector()..failing = !online;
-    final c = PaController(
+    final c = _SettingsHost(
       credentials: creds,
       openStore: () => ThreadStore.open(databaseFactoryFfi, '${tmp.path}/c.db'),
       api: api,
@@ -292,6 +343,224 @@ void main() {
     await close(tester, c);
   });
 
+  testWidgets('a tap types and back returns to one line', (tester) async {
+    final c = await open(tester);
+    expect(find.text('点一下打字，按住说话'), findsOneWidget);
+    final resting = tester.getSize(find.byType(PaComposerSurface)).height;
+    await tester.tap(find.byType(TextField), warnIfMissed: false);
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+    expect(find.textContaining('说点什么…'), findsOneWidget);
+    expect(tester.getSize(find.byType(PaComposerSurface)).height, greaterThan(resting));
+
+    // The keyboard closed by the system leaves an empty field at rest again.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pump();
+    tester.view.resetViewInsets();
+    await settle(tester);
+    expect(tester.getSize(find.byType(PaComposerSurface)).height, resting);
+
+    await close(tester, c);
+  });
+
+  test('commands are told apart from messages', () {
+    QuickInput? of(String s) => QuickInput.parse(s);
+    expect(of('/')!.matches, QuickCommand.values);
+    expect(of('、m')!.matches, [QuickCommand.model]);
+    expect(of('／quiet 1h')!.arg, '1h');
+    expect(of('/Model')!.command, QuickCommand.model);
+    expect(of(' /model pro ')!.arg, 'pro');
+    expect(of('/quiet 1h\n')!.arg, '1h');
+    expect(of('/model')!.arg, isNull);
+    expect(of('/model ')!.arg, '');
+    expect(of('/modle flash')!.suggestion, QuickCommand.model);
+    expect(of('/stpo')!.suggestion, isNull);
+    expect(of('/stp 别发')!.suggestion, QuickCommand.stop);
+    for (final message in ['/home/me 里有什么', '/tmp 里有什么', '/opt 里有什么', '/top 10', '、还有一件事', '1/2', '看 /model', '/quiet\n1h', '']) {
+      expect(of(message), isNull, reason: message);
+    }
+  });
+
+  test('choices follow what is typed and what already applies', () {
+    final now = DateTime.utc(2026, 12, 25, 10);
+    HostSettings at({bool daily = false, DateTime? until}) => HostSettings(
+          model: 'a/flash',
+          models: const [HostModel('a/flash', 'Flash', '甲')],
+          quietDaily: daily,
+          quietStart: '23:30',
+          quietEnd: '07:30',
+          quietUntil: until,
+          dailyNotifyCap: 5,
+        );
+    Object? change(HostSettings s, QuickCommand c, String arg) {
+      final o = matchOptions(c, s, now, arg);
+      return o.length == 1 ? o.single.change : o.length;
+    }
+
+    expect(change(at(), QuickCommand.quiet, '1.5h'), {'quietMinutes': 90});
+    expect(change(at(), QuickCommand.quiet, '45m'), {'quietMinutes': 45});
+    expect(change(at(), QuickCommand.quiet, '25h'), 0);
+    expect(change(at(), QuickCommand.quiet, 'off'), 0);
+    expect(change(at(), QuickCommand.quiet, 'on'), {'quietDaily': true});
+    expect(change(at(daily: true), QuickCommand.quiet, 'off'), {'quietDaily': false});
+    // Ending a pause leaves the daily hours alone.
+    expect(change(at(daily: true, until: now.add(const Duration(hours: 1))), QuickCommand.quiet, 'off'), {'quietMinutes': 0});
+    expect(change(at(), QuickCommand.proactive, 'low'), {'dailyNotifyCap': 2});
+    expect(at(until: now.subtract(const Duration(minutes: 1))).quietLabel(now), '关');
+  });
+
+  group('commands', () {
+    TextEditingController field(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField)).controller!;
+    Future<void> type(WidgetTester tester, String text) async {
+      if (field(tester).text.isEmpty) await tester.tap(find.byType(TextField), warnIfMissed: false);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), text);
+      await settle(tester);
+    }
+
+    Future<void> send(WidgetTester tester) async {
+      await tester.tap(find.bySemanticsLabel('发送'));
+      await settle(tester);
+    }
+
+    Future<void> done(WidgetTester tester, PaController c) async {
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      await close(tester, c);
+    }
+
+    testWidgets('typing / lists them with current values, a tap changes one', (tester) async {
+      final c = await open(tester);
+      await type(tester, '、');
+      expect(find.text('/model'), findsOneWidget);
+      expect(find.text('Flash'), findsOneWidget);
+      expect(find.text('/proactive'), findsOneWidget);
+      await tester.tap(find.text('/model'));
+      await settle(tester);
+      expect(field(tester).text, '/model ');
+      await tester.tap(find.text('Pro Max'));
+      await settle(tester);
+      expect(c.changes, [{'model': 'b/pro-max'}]);
+      expect(find.text('已换成 Pro Max'), findsOneWidget);
+      expect(field(tester).text, '');
+      expect(c.threadItems, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('/stop acts at once and says what happened', (tester) async {
+      final c = await open(tester);
+      c.stopResult = {'stopped': true, 'workers': 2, 'background': 1, 'settled': true};
+      await type(tester, '/stop 那封邮件');
+      await send(tester);
+      expect(c.stops, 0);
+      expect(field(tester).text, '/stop 那封邮件');
+      await type(tester, '/stop');
+      await send(tester);
+      expect(c.stops, 1);
+      expect(find.text('停下了，派出去的 2 件也停了，还有 1 个后台命令在跑'), findsOneWidget);
+      expect(field(tester).text, '');
+      c.stopResult = {'stopped': false, 'workers': 0, 'background': 0, 'settled': true};
+      await type(tester, '/');
+      await tester.tap(find.text('/stop'));
+      await settle(tester);
+      expect(c.stops, 2);
+      expect(find.text('她现在没在忙'), findsOneWidget);
+      expect(field(tester).text, '');
+      expect(c.threadItems, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('a stop button stands next to the status only while she is busy', (tester) async {
+      final c = await open(tester);
+      final button = find.byKey(const ValueKey('stop'));
+      expect(button, findsNothing);
+      c.ephemeral(const StatusFrame(typing: true));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(button, findsOneWidget);
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      c.stopGate = Completer();
+      await tester.tap(button);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('正在停下…'), findsOneWidget);
+      expect(button, findsNothing);
+      // A second request while the first is on its way does not reach the host.
+      unawaited(c.stopWork());
+      expect(c.stops, 1);
+      c.stopGate!.complete();
+      await settle(tester);
+      expect(find.text('停下了'), findsOneWidget);
+      expect(find.text('在线'), findsOneWidget);
+      c.ephemeral(const StatusFrame(typing: true));
+      c.failure = const HostApiException(0);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.text('连不上她，没能叫停'), findsOneWidget);
+      expect(button, findsOneWidget);
+      c.ephemeral(const StatusFrame());
+      await done(tester, c);
+    });
+
+    testWidgets('a full command applies on send, an unclear one stays', (tester) async {
+      final c = await open(tester);
+      await type(tester, '/quiet 1h');
+      await send(tester);
+      expect(c.changes, [{'quietMinutes': 60}]);
+      expect(find.textContaining('急事仍会找你'), findsOneWidget);
+      await type(tester, '/model a/');
+      await send(tester);
+      expect(c.changes, hasLength(1));
+      expect(field(tester).text, '/model a/');
+      await type(tester, '/modle');
+      await send(tester);
+      expect(find.text('没有 /modle，是不是 /model？'), findsOneWidget);
+      expect(field(tester).text, '/modle');
+      expect(c.threadItems, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('an old or unreachable host is said plainly and nothing is lost', (tester) async {
+      final c = await open(tester);
+      c.failure = const HostApiException(404);
+      await type(tester, '/proactive low');
+      expect(find.text('电脑上的 PA 更新后才能在这里改'), findsOneWidget);
+      c.failure = const HostApiException(0);
+      await send(tester);
+      expect(find.text('连不上她，设置改不了'), findsOneWidget);
+      expect(field(tester).text, '/proactive low');
+      expect(c.threadItems, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('a path is an ordinary message', (tester) async {
+      final c = await open(tester);
+      await type(tester, '/tmp 里有什么');
+      expect(find.text('/model'), findsNothing);
+      await send(tester);
+      expect(c.threadItems, hasLength(1));
+      expect(c.changes, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('the + sheet opens the same choices and keeps the draft', (tester) async {
+      final c = await open(tester);
+      await type(tester, '写到一半');
+      await tester.tap(find.bySemanticsLabel('更多'));
+      await settle(tester);
+      expect(find.text('提醒我'), findsNothing);
+      await tester.tap(find.text('快捷设置'));
+      await settle(tester);
+      await tester.tap(find.text('/proactive'));
+      await settle(tester);
+      await tester.tap(find.text('多'));
+      await settle(tester);
+      expect(c.changes, [{'dailyNotifyCap': 10}]);
+      expect(find.text('/proactive'), findsNothing);
+      expect(field(tester).text, '写到一半');
+      await done(tester, c);
+    });
+  });
+
   group('hold to talk', () {
     late _FakeRecorder recorder;
     setUp(() {
@@ -303,7 +572,7 @@ void main() {
     });
 
     Future<TestGesture> hold(WidgetTester tester, Duration time) async {
-      final g = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('和她通话')));
+      final g = await tester.startGesture(tester.getCenter(find.byType(TextField)));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(time);
       return g;
@@ -381,6 +650,41 @@ void main() {
       await settle(tester);
       expect(recorder.log, ['check', 'start', 'stop', 'dispose']);
       expect(api.sent.single.$2, '语音4秒.m4a');
+      await close(tester, c);
+    });
+
+    testWidgets('while typing, or over a draft, holding is left to the text field', (tester) async {
+      final c = await open(tester);
+      await tester.tap(find.byType(TextField), warnIfMissed: false);
+      await settle(tester);
+      var g = await hold(tester, const Duration(seconds: 2));
+      await g.up();
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '草稿');
+      tester.widget<TextField>(find.byType(TextField)).focusNode!.unfocus();
+      await settle(tester);
+      g = await hold(tester, const Duration(seconds: 2));
+      await g.up();
+      await settle(tester);
+      expect(recorder.log, isEmpty);
+      await tester.pump(const Duration(milliseconds: 600));
+      await settle(tester);
+      await close(tester, c);
+    });
+
+    testWidgets('the placeholder stops explaining after three voice messages', (tester) async {
+      final c = await open(tester);
+      for (var i = 0; i < 3; i++) {
+        expect(find.text('点一下打字，按住说话'), findsOneWidget);
+        final g = await hold(tester, const Duration(seconds: 2));
+        await g.up();
+        // Sending goes through real files and sqlite, slower on a busy machine.
+        for (var n = 0; n < 20 && c.store.meta('ui.voiceNotes') != '${i + 1}'; n++) {
+          await settle(tester);
+        }
+        await settle(tester);
+      }
+      expect(find.textContaining('说点什么…'), findsOneWidget);
       await close(tester, c);
     });
 

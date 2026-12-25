@@ -19,6 +19,7 @@ import 'pair_screen.dart';
 import 'share_sheet.dart';
 import 'theme.dart';
 import 'thread_screen.dart';
+import 'widgets/common.dart';
 
 typedef BrowserPortFactory = BrowserMediaPort Function();
 typedef CallPortFactory = CallMediaPort Function();
@@ -230,7 +231,7 @@ class _PaAppState extends State<PaApp> {
   }
 
   void _showMessage(String message) {
-    _messenger.currentState?.showSnackBar(SnackBar(content: Text(message)));
+    if (_messenger.currentState case final messenger?) showHint(messenger, message);
   }
 
   @override

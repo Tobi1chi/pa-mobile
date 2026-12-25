@@ -76,6 +76,9 @@ class _VoiceTakeBarState extends State<VoiceTakeBar> {
           label: live && !cancelling ? '正在录音，松开发送，上滑取消' : hint,
           excludeSemantics: true,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // The finger covers the lower part, so the words go on top.
+            Text(hint, style: PaText.caption.copyWith(color: cancelling ? t.danger : t.muted)),
+            const SizedBox(height: 10),
             Row(children: [
               Text('${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
                   style: PaText.input.copyWith(
@@ -95,8 +98,7 @@ class _VoiceTakeBarState extends State<VoiceTakeBar> {
                 ),
               ),
             ]),
-            const SizedBox(height: 8),
-            Text(hint, style: PaText.caption.copyWith(color: cancelling ? t.danger : t.muted)),
+            const SizedBox(height: 10),
           ]),
         );
       },

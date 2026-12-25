@@ -11,6 +11,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
+import '../media/voice_note.dart';
 import '../net/connection.dart';
 import '../net/host_api.dart';
 import '../net/openrayneo.dart';
@@ -27,6 +28,7 @@ import '../ui/resource_pack.dart';
 import '../util/uuid.dart';
 import 'credentials.dart';
 import 'edge_sync.dart';
+import 'host_settings.dart';
 import 'native_runtime.dart';
 
 enum AppPhase { loading, unpaired, paired }
@@ -583,7 +585,8 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
     if (files.isNotEmpty && nativeActive && (!isOnline || (await native!.hubStatus())['hub'] == true)) {
       if (!identical(p, pairing)) throw SendException('配对已变更');
       await queueFiles(files, message: MessageFrame(clientId: uuidV4(), text: text.trim(), replyTo: replyTo, topic: topic));
-      _events.add(const Toast('文件已加入传输队列'));
+      // A voice message sent while online already shows in the thread.
+      if (!isOnline || files.any((f) => f.mime != voiceNoteMime)) _events.add(const Toast('文件已加入传输队列'));
       return;
     }
     if (files.isNotEmpty && !isOnline) {
@@ -746,6 +749,48 @@ class PaController extends ChangeNotifier with WidgetsBindingObserver implements
   Map<String, dynamic>? cachedMobileData(String key) {
     final raw = store.meta(key);
     return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  HostSettings? get hostSettings => HostSettings.parse(store.meta(hostSettingsKey));
+
+  Future<HostSettings> loadHostSettings() => _hostSettings(null);
+
+  /// Asks the host to store one setting. The host answers with what now applies.
+  Future<HostSettings> changeHostSetting(Map<String, Object?> change) => _hostSettings(change);
+
+  /// Whether this pairing can interrupt her.
+  bool get canStop => pairing?.remote != null;
+  Future<Map<String, dynamic>>? _stopping;
+  bool get stopping => _stopping != null;
+
+  /// Ends what she is doing. A second request while one is under way joins it.
+  Future<Map<String, dynamic>> stopWork() {
+    if (_stopping case final running?) return running;
+    final connected = pairing;
+    final request = _stopping = mobileData('/pa-app/mobile/stop', values: const {});
+    notifyListeners();
+    return request.then((result) {
+      if (identical(connected, pairing) && result['settled'] == true) typing = false;
+      return result;
+    }).whenComplete(() {
+      _stopping = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  Future<HostSettings> _hostSettings(Map<String, Object?>? change) async {
+    final connected = pairing;
+    final raw = utf8.decode(await mobileRequest(
+      '/pa-app/mobile/settings',
+      bytes: change == null ? null : Uint8List.fromList(utf8.encode(jsonEncode(change))),
+    ));
+    final settings = HostSettings.parse(raw);
+    if (settings == null) throw const HostApiException(502);
+    if (identical(connected, pairing)) {
+      await store.setMeta(hostSettingsKey, raw);
+      notifyListeners();
+    }
+    return settings;
   }
 
   Future<void> syncMobileIdentity({String? name, Uint8List? image}) async {
