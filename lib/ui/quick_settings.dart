@@ -133,20 +133,23 @@ class _QuickSettingsListState extends State<QuickSettingsList> {
 
   Future<void> _pick(QuickOption option) async {
     if (_busy) return;
+    // The text may change while this runs, and the callback with it.
+    final onDone = widget.onDone;
     setState(() => _busy = true);
     final done = await applyQuickOption(context, option);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (done) widget.onDone();
+    if (done) onDone();
   }
 
   Future<void> _stop() async {
     if (_busy) return;
+    final onDone = widget.onDone;
     setState(() => _busy = true);
     final done = await stopHer(context);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (done) widget.onDone();
+    if (done) onDone();
   }
 
   @override

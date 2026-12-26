@@ -71,6 +71,7 @@ class _SettingsHost extends PaController {
   int stops = 0;
   Map<String, Object> stopResult = {'stopped': true, 'workers': 0, 'background': 0, 'settled': true};
   Completer<void>? stopGate;
+  Completer<void>? changeGate;
 
   @override
   bool get canStop => true;
@@ -88,6 +89,7 @@ class _SettingsHost extends PaController {
     if (bytes != null) {
       final change = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       changes.add(change);
+      await changeGate?.future;
       model = change['model'] as String? ?? model;
       cap = change['dailyNotifyCap'] as int? ?? cap;
       if (change['quietMinutes'] case final int m) {
@@ -135,6 +137,10 @@ void main() {
       expect(linked('https://a.example/路径'), 'https://a.example/');
       expect(linked('（https://a.example/x）。'), 'https://a.example/x');
       expect(linked('see https://a.example/x.'), 'https://a.example/x');
+      expect(linked('see https://a.example/f_(math).'), 'https://a.example/f_(math)');
+      expect(linked('(https://a.example/f_(math))'), 'https://a.example/f_(math)');
+      expect(linked('(see https://a.example/x)'), 'https://a.example/x');
+      expect(linked('https://a.example/f_(math)/y?z=1'), 'https://a.example/f_(math)/y?z=1');
       expect(linked('[原文](https://b.example/y)'), 'https://b.example/y');
       expect(linked('`https://a.example`'), isNull);
       expect(hasBareUrl('没有链接'), isFalse);
@@ -444,6 +450,36 @@ void main() {
       expect(find.text('已换成 Pro Max'), findsOneWidget);
       expect(field(tester).text, '');
       expect(c.threadItems, isEmpty);
+      await done(tester, c);
+    });
+
+    testWidgets('text typed while a choice is being applied stays', (tester) async {
+      final c = await open(tester);
+      c.changeGate = Completer();
+      await type(tester, '/model ');
+      await tester.tap(find.text('Pro Max'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '/quiet 30m');
+      await tester.pump();
+      c.changeGate!.complete();
+      await settle(tester);
+      expect(c.changes, [{'model': 'b/pro-max'}]);
+      expect(field(tester).text, '/quiet 30m');
+      await done(tester, c);
+    });
+
+    testWidgets('text typed while /stop runs from the list stays', (tester) async {
+      final c = await open(tester);
+      c.stopGate = Completer();
+      await type(tester, '/');
+      await tester.tap(find.text('/stop'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '/model ');
+      await tester.pump();
+      c.stopGate!.complete();
+      await settle(tester);
+      expect(c.stops, 1);
+      expect(field(tester).text, '/model ');
       await done(tester, c);
     });
 

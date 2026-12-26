@@ -1391,6 +1391,7 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
           final input = _command;
           if (input == null || input.command == null && input.matches.isEmpty) return const SizedBox.shrink();
           final media = MediaQuery.of(context);
+          final typed = _text.text;
           return Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -1398,7 +1399,9 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
                 input: input,
                 maxHeight: ((media.size.height - media.viewInsets.bottom) * .4).clamp(60, 260),
                 onCommand: (c) => _setText('/${c.name} '),
-                onDone: _text.clear,
+                onDone: () {
+                  if (_text.text == typed) _text.clear();
+                },
               ),
             ),
             Divider(height: 1, thickness: 1, color: t.divider),

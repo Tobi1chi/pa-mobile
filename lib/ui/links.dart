@@ -11,10 +11,12 @@ import 'app.dart';
 import 'widgets/common.dart';
 
 const _urlChars = r'''[A-Za-z0-9\-._~:/?#@!$&*+,;=%()']''';
+const _urlEnd = r'[A-Za-z0-9/=&#_~%+\-]';
 
 /// ASCII only: "https://a.example/x。" and "https://a.example/x，然后" end
-/// before the Chinese text. The last character is never punctuation.
-const bareUrlPattern = 'https?://$_urlChars*[A-Za-z0-9/=&#_~%+\\-]';
+/// before the Chinese text. The last character is never punctuation, except a
+/// ")" that closes a "(" in the address, as in "/wiki/Function_(mathematics)".
+const bareUrlPattern = 'https?://(?:$_urlChars*\\([A-Za-z0-9_~%+,.\\-]+\\)(?!$_urlChars*$_urlEnd)|$_urlChars*$_urlEnd)';
 
 final _bareUrl = RegExp(bareUrlPattern);
 
