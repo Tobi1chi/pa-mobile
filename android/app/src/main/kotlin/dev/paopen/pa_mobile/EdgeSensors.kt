@@ -24,6 +24,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.*
 import com.google.android.gms.common.GoogleApiAvailability
+import dev.paopen.sense.LiveActivities
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -63,7 +64,7 @@ internal class EdgeSensors(private val context: Context, private val allowed: (S
     val entities = buildSet {
         addAll(setOf("phone.battery","phone.charging","phone.screen","phone.locked","phone.network",
             "phone.volume","phone.audio_output","phone.dnd","phone.storage","phone.timezone",
-            "phone.notifications","phone.app_usage","phone.foreground_app"))
+            "phone.notifications","phone.app_usage","phone.foreground_app",LiveActivities.ENTITY))
         val pm = context.packageManager
         if (pm.hasSystemFeature(PackageManager.FEATURE_WIFI)) add("phone.wifi")
         if (pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)) add("phone.bluetooth")
@@ -234,6 +235,7 @@ internal class EdgeSensors(private val context: Context, private val allowed: (S
             "phone.notifications" -> JSONArray(EdgeNode.listener?.activeNotifications
                 ?.filter { it.packageName != context.packageName }?.take(100)?.map { it.edgeNotification() }
                 ?: error("listener_unavailable"))
+            LiveActivities.ENTITY -> (EdgeNode.listener ?: error("listener_unavailable")).liveActivities()
             "phone.app_usage","phone.foreground_app","phone.screen_time" -> {
                 attr.put("unit",if (entity == "phone.foreground_app") "last_foreground" else "ms")
                 usage(entity,at)

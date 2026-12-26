@@ -44,9 +44,16 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
   Timer? _tapFlashTimer;
   String? _smsLeaseId;
 
+  // Dragging scrolls the page. Zoomed in, it moves the picture instead.
+  bool _zoomed = false;
+  double _scrollBy = 0;
+  Offset _scrollAt = Offset.zero;
+  Timer? _scrollTimer;
+
   @override
   void initState() {
     super.initState();
+    _transform.addListener(_onTransform);
     _controller.addListener(_cancelSmsOnLeaseChange);
     unawaited(_controller.connect(initialTaskId: widget.initialTaskId));
   }
@@ -56,6 +63,7 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
     _controller.removeListener(_cancelSmsOnLeaseChange);
     _cancelSms();
     _tapFlashTimer?.cancel();
+    _scrollTimer?.cancel();
     if (_landscape) {
       unawaited(SystemChrome.setPreferredOrientations(const []));
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
@@ -127,6 +135,30 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
     final ny = (details.localPosition.dy / surfaceSize.height).clamp(0.0, 1.0);
     _flashTap(Offset(nx, ny));
     await _controller.sendPointer(BrowserPointerEvent(kind: BrowserPointerKind.longPress, nx: nx, ny: ny));
+  }
+
+  void _onTransform() {
+    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.02;
+    if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+  }
+
+  /// The host opens a connection per event, so a drag is sent in steps.
+  void _handleScroll(DragUpdateDetails details, Size surfaceSize) {
+    if (!_controller.canWrite || surfaceSize.width <= 0 || surfaceSize.height <= 0) return;
+    _scrollBy -= details.delta.dy / surfaceSize.height;
+    _scrollAt = Offset(details.localPosition.dx / surfaceSize.width, details.localPosition.dy / surfaceSize.height);
+    _scrollTimer ??= Timer(const Duration(milliseconds: 100), _flushScroll);
+  }
+
+  void _flushScroll() {
+    _scrollTimer?.cancel();
+    _scrollTimer = null;
+    final by = _scrollBy;
+    _scrollBy = 0;
+    if (by == 0) return;
+    unawaited(_controller.sendPointer(
+      BrowserPointerEvent(kind: BrowserPointerKind.scroll, nx: _scrollAt.dx, ny: _scrollAt.dy, deltaY: by),
+    ));
   }
 
   void _flashTap(Offset normalized) {
@@ -336,6 +368,20 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
                   controller: _textInput,
                   onSubmit: _submitText,
                 ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  for (final (label, key) in const [('删一个字', BrowserKey.backspace), ('回车', BrowserKey.enter)]) ...[
+                    PaButton(
+                      label,
+                      kind: BtnKind.secondary,
+                      bg: t.card,
+                      height: 40,
+                      fontSize: 14,
+                      onTap: () => unawaited(_controller.sendKey(key)),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ]),
               ] else if (task != null && task.steps.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 _StepsCard(steps: task.steps),
@@ -386,6 +432,8 @@ class _BrowserTakeoverScreenState extends State<BrowserTakeoverScreen> {
                           behavior: HitTestBehavior.translucent,
                           onTapUp: (d) => unawaited(_handleSurfaceTap(d, size)),
                           onLongPressStart: (d) => unawaited(_handleLongPress(d, size)),
+                          onVerticalDragUpdate: _zoomed ? null : (d) => _handleScroll(d, size),
+                          onVerticalDragEnd: _zoomed ? null : (_) => _flushScroll(),
                         ),
                       ),
                     if (_lastTapNormalized != null && canWrite)

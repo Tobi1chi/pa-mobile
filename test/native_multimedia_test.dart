@@ -166,6 +166,18 @@ void main() {
       await tester.tap(find.bySemanticsLabel('发到网页'));
       await tester.pumpAndSettle();
       expect(port.recordedTexts, ['123456']);
+      await tester.tap(find.text('删一个字'));
+      await tester.tap(find.text('回车'));
+      expect(port.recordedKeys, [BrowserKey.backspace, BrowserKey.enter]);
+
+      // Dragging up over the picture scrolls the page down by the same share.
+      final surface = find.byType(InteractiveViewer);
+      await tester.drag(surface, const Offset(0, -60));
+      await tester.pumpAndSettle();
+      final scrolls = port.recordedPointers.where((e) => e.kind == BrowserPointerKind.scroll);
+      expect(scrolls, isNotEmpty);
+      expect(scrolls.fold<double>(0, (sum, e) => sum + e.deltaY), greaterThan(.1));
+      expect(port.recordedPointers.where((e) => e.kind == BrowserPointerKind.tap), isEmpty);
 
       // Hand back -> returns to read-only.
       await tester.tap(find.text('好了，交还给她'));
@@ -213,6 +225,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       expect(find.byType(NativeCallScreen), findsOneWidget);
       expect(find.text('我在听，直接说就行，随时可以打断我。'), findsOneWidget);
+
+      // Typing with the keyboard up keeps what she says in view.
+      await tester.tap(find.bySemanticsLabel('改成打字'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 330 * 3);
+      await tester.pump(const Duration(milliseconds: 80));
+      final caption = tester.getRect(find.text('我在听，直接说就行，随时可以打断我。'));
+      expect(caption.bottom, lessThanOrEqualTo(tester.getRect(find.text('打字跟她说…')).top));
+      tester.view.resetViewInsets();
+      await tester.tap(find.bySemanticsLabel('改成打字'));
+      await tester.pump(const Duration(milliseconds: 80));
 
       // Toggle video mode in the same screen.
       await tester.tap(find.bySemanticsLabel('开启视频'));

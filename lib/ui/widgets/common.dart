@@ -94,6 +94,16 @@ class AgentAvatar extends StatelessWidget {
   }
 }
 
+/// Short message that floats above the composer instead of covering it.
+void showHint(ScaffoldMessengerState messenger, String text) => messenger
+  ..removeCurrentSnackBar()
+  ..showSnackBar(SnackBar(
+    behavior: SnackBarBehavior.floating,
+    margin: const EdgeInsets.fromLTRB(16, 0, 16, 140),
+    duration: const Duration(milliseconds: 2500),
+    content: Text(text),
+  ));
+
 class SheetHandle extends StatelessWidget {
   const SheetHandle({super.key});
   @override

@@ -21,16 +21,14 @@ flowchart LR
     SS["安全存储<br/>设备令牌"]
     NT["通知服务<br/>Android 前台服务 · 本地通知 · 动作按钮"]
     SE["分享扩展<br/>iOS Share Extension · Android intent"]
-    WV["WebView<br/>pa-ui 手机页"]
     UI --> ST --> CN
     CN <--> LQ
     CN --> SS
     CN --> NT
     SE --> LQ
-    UI --> WV
   end
 
-  TS(["Tailscale tailnet<br/>tailscale serve → 127.0.0.1:8765"])
+  TS(["PA Remote<br/>Iroh 直连，失败走加密中继"])
 
   subgraph Host["常驻主机 · DSH"]
     direction TB
@@ -39,25 +37,23 @@ flowchart LR
     GW["pa-imgateway 网关<br/>绑定 · 出入站队列 · 审批"]
     BUS["pa-agentmsg<br/>userMessage · 通知预算"]
     PA["主 PA · pa-main"]
-    PUI["pa-ui<br/>/pa-ui/* 看板事件接口"]
+    PR["pa-remote<br/>配对 · 看板 · 记忆 · 感知接口"]
     PV["pa-voice<br/>transport-ws（后续）"]
     IM["飞书 / Telegram 适配器"]
     WS --> AD
-    WS --> PUI
+    WS --> PR
     AD <--> GW
     GW <--> BUS <--> PA
     GW <--> IM
   end
 
-  CN <-->|"wss"| TS
-  WV -->|"https"| TS
-  TS --> WS
+  CN <--> TS --> PR
   TS -.->|"后续"| PV
 ```
 
 ### App ↔ 适配器接口（草案）
 
-一条 WebSocket（`wss://<tailnet 主机>/pa-app/ws`），JSON 帧。HTTP 只用于配对和附件上传下载。
+一条 WebSocket（路径 `/pa-app/ws`），JSON 帧。HTTP 用于配对、附件和看板等页面的数据。PA Remote 配对时两者都走加密通道，旧的 `pa-app://` 配对直接连主机地址。
 
 | 方向 | 帧 | 用途 | 对应流程 |
 | --- | --- | --- | --- |
@@ -74,7 +70,7 @@ flowchart LR
 | 双向 | `ping` / `pong` | 心跳（25 秒） | F2 |
 | HTTP | `POST /pa-app/pair` | 一次性码换设备令牌 | F1 |
 | HTTP | `POST /pa-app/files` · `GET /pa-app/files/:id` | 附件上传下载 | F3 · F6 |
-| HTTP | `POST /pa-app/web-session` | 设备令牌换 WebView 会话 | F7 |
+| HTTP | `GET /pa-app/mobile/dashboard` | 看板、事件和「她做了什么」的数据 | F7 |
 
 ## 2. 信息架构
 
@@ -83,7 +79,7 @@ flowchart LR
 ```mermaid
 flowchart TB
   Start(["启动"]) --> Paired{"已配对？"}
-  Paired -->|否| O1["O1 欢迎 · 检查 Tailscale"]
+  Paired -->|否| O1["O1 欢迎"]
   O1 --> O2["O2 扫码配对"]
   O2 --> O3["O3 配对完成 · 通知权限"]
   O3 --> Tabs
@@ -112,13 +108,13 @@ flowchart TB
 
 | 编号 | 页面 | 主要内容 | 状态 |
 | --- | --- | --- | --- |
-| O1 | 欢迎 | 头像、一句话说明、「需要 Tailscale」检查、开始配对 | 已装 Tailscale / 未装 |
+| O1 | 欢迎 | 头像、一句话说明、开始配对 | — |
 | O2 | 扫码配对 | 相机取景框、「在电脑网页 设置 → 通道 → 添加手机」提示、手动输入地址 | 扫描中 / 连接中 / 码已过期 / 连不上主机 |
 | O3 | 配对完成 | 主机名、设备名、打开通知；Android 另有「允许后台运行」 | 权限已给 / 拒绝 |
 | C1 | 对话 | 顶栏（头像、名字、在线点）、等你条、消息流、审批卡、过程行、输入区 | 在线 / 离线 / 重连中 / 正在想 |
 | C2 | 审批详情 | 动作类型、目标（收件人 / 网址）、完整正文、同意 / 不同意 | 待处理 / 已同意 / 已拒绝 / 别处已处理 / 已失效 |
-| B1 | 看板 | WebView：pa-ui 手机首页 | 加载中 / 离线（显示上次快照时间） |
-| E1 | 事件 · 事件详情 | WebView：pa-ui 事件页与详情 | 同上 |
+| B1 | 看板 | 原生页：在跟、等你、本周做完，点卡片看现在和下一步 | 加载中 / 离线（显示上次快照时间） |
+| E1 | 事件 | 原生页：按来源筛选最近进来的事 | 同上 |
 | SH | 分享面板 | 内容预览、备注、快捷：记住 / 稍后提醒 / 帮我处理、发送 | 发送中 / 已发 / 离线排队 |
 | ST | 设置 | 连接（主机、延迟、重连）、本机（设备名、解除配对）、通知（Android 后台保活引导）、外观 | — |
 | N | 系统通知 | Android：常驻连接通知、消息通知（可直接回复）、审批通知（同意 / 不同意） | — |
@@ -128,7 +124,7 @@ flowchart TB
 
 | 流程 | 起点 | 经过 | 终点 | 关键 UX 规则 |
 | --- | --- | --- | --- | --- |
-| F1 配对 | O1 | O2 | O3 → C1 | 二维码里不放令牌；连不上时只给一个动作「打开 Tailscale」 |
+| F1 配对 | O1 | O2 | O3 → C1 | 二维码里不放令牌；连不上时只给一个动作「重试」 |
 | F2 在线状态 | 任意页 | — | — | 顶栏名字下一行显示「在线 / 离线 · 提醒改走飞书 / 重连中」；离线不弹窗 |
 | F3 对话 | C1 | — | C1 | 发出即显示，灰色「发送中」，ack 后去掉；失败气泡给「重发」 |
 | F4 主动出现 | N 或 C1 | — | C1 | 主动消息上方一行小字写起因（「起因：主办方要求补资料」），和网页一致 |

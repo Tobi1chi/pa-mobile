@@ -74,7 +74,7 @@ docs/protocol-notes-app.md  App 端对协议没写清之处的取舍
 
 ## 开发
 
-需要 Flutter 3.50+、Android SDK、JDK 17。compileSdk 是 37（flutter_local_notifications 23 要求），第一次构建时 Gradle 会自动下载 platform 37、NDK 和 CMake，约 3 GB，先确认磁盘空间。
+需要 Flutter 3.50+、Android SDK、JDK 21（用 JDK 17 只能编调试包，正式包会在 AGP 9.3.1 的 Lint 步骤崩溃：`List.removeLast()` 不存在）。compileSdk 是 37（flutter_local_notifications 23 要求），第一次构建时 Gradle 会自动下载 platform 37、NDK 和 CMake，约 3 GB，先确认磁盘空间。
 
 ```sh
 flutter pub get
@@ -82,6 +82,29 @@ flutter analyze
 flutter test                      # 含对着进程内模拟主机的端到端测试
 flutter build apk --debug
 ```
+
+### 正式包签名
+
+发布用你自己的密钥。先生成一次，妥善备份，丢了就无法给已安装的用户升级：
+
+```sh
+keytool -genkeypair -v -keystore ~/pa-mobile-release.jks -alias pa-mobile -keyalg RSA -keysize 4096 -validity 10000
+```
+
+再新建 `android/key.properties`（已被 git 忽略）：
+
+```properties
+storeFile=/绝对路径/pa-mobile-release.jks
+storePassword=…
+keyAlias=pa-mobile
+keyPassword=…
+```
+
+```sh
+PA_IROH_ABIS=arm64-v8a flutter build apk --release --target-platform android-arm64
+```
+
+没有 `key.properties` 时正式包仍用调试密钥签名，只适合自己试装。换签名后要先卸载旧包再装，本机的对话缓存会清空，需要重新配对。
 
 ### 用模拟主机跑
 

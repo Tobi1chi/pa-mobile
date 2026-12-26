@@ -33,6 +33,7 @@ class _MeetScreenState extends State<MeetScreen>
     duration: const Duration(seconds: 3),
   )..repeat(reverse: true);
   bool? _notify;
+  bool? _fullScreen;
   bool? _battery;
 
   @override
@@ -50,10 +51,12 @@ class _MeetScreenState extends State<MeetScreen>
   Future<void> _refresh() async {
     final c = PaScope.read(context);
     final notify = await c.notifier.enabled();
+    final fullScreen = await c.androidSync?.fullScreenAllowed() ?? true;
     final battery = await c.androidSync?.batteryExempt();
     if (mounted) {
       setState(() {
         _notify = notify;
+        _fullScreen = fullScreen;
         _battery = battery;
       });
     }
@@ -250,13 +253,19 @@ class _MeetScreenState extends State<MeetScreen>
                                       subtitle: '全屏来电权限 · Android',
                                       disc: (PaIcons.phone, Disc.red),
                                       minHeight: 60,
-                                      trailing: PaButton(
-                                        '允许',
-                                        kind: BtnKind.primary,
-                                        height: 32,
-                                        fontSize: 13,
-                                        onTap: c.requestFullScreenPermission,
-                                      ),
+                                      trailing: _fullScreen == true
+                                          ? const ReceiptPill(
+                                              '已允许',
+                                              positive: true,
+                                            )
+                                          : PaButton(
+                                              '允许',
+                                              kind: BtnKind.primary,
+                                              height: 32,
+                                              fontSize: 13,
+                                              onTap: c
+                                                  .requestFullScreenPermission,
+                                            ),
                                     ),
                                     PaRow(
                                       title: '别让系统把我关掉',

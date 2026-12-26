@@ -11,12 +11,16 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../media/voice_note.dart';
 import '../../protocol/frames.dart';
 import '../../state/pa_controller.dart';
 import '../../store/thread_store.dart';
 import '../../util/mime.dart';
 import '../app.dart';
 import '../format.dart';
+import '../image_viewer.dart';
+import '../links.dart';
+import '../message_actions.dart';
 import '../theme.dart';
 import '../transfers_screen.dart';
 import 'common.dart';
@@ -75,7 +79,7 @@ class PaMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
-    if (!_mdChars.hasMatch(text)) {
+    if (!_mdChars.hasMatch(text) && !hasBareUrl(text)) {
       return Text(text,
           style: TextStyle(fontSize: fontSize, height: (lineHeight ?? fontSize + 7) / fontSize, color: color ?? t.ink));
     }
@@ -83,7 +87,8 @@ class PaMarkdown extends StatelessWidget {
       data: text,
       styleSheet: paMarkdown(t, fontSize: fontSize, lineHeight: lineHeight, color: color),
       softLineBreak: true,
-      onTapLink: (text, href, title) {},
+      onTapLink: (text, href, title) => unawaited(openLink(context, href)),
+      inlineSyntaxes: [BareUrlSyntax(), LiteralTildeSyntax()],
       imageBuilder: (uri, title, alt) => Text(alt ?? '[图片]', style: TextStyle(color: t.muted)),
     );
   }
@@ -256,7 +261,7 @@ class HerMessage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          bubble,
+          MessagePress(text: d.text, child: bubble),
           if (buttons.isNotEmpty) ...[
             const SizedBox(height: 12),
             ReplyChips(itemKey: buttonsKey.isEmpty ? baseKeyOf(item.id) : buttonsKey, buttons: buttons),
@@ -388,11 +393,14 @@ class MyMessage extends StatelessWidget {
           if (m.attachments.isNotEmpty)
             Padding(padding: const EdgeInsets.only(bottom: 4), child: _Attachments(item: item, mine: true)),
           if (m.text.isNotEmpty)
-            Container(
-              constraints: BoxConstraints(maxWidth: (width - 120).clamp(180, 240)),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: paSurface(t, role, color: bg, radius: _myRadius),
-              child: Text(m.text, style: PaText.body.copyWith(color: fg)),
+            MessagePress(
+              text: m.text,
+              child: Container(
+                constraints: BoxConstraints(maxWidth: (width - 120).clamp(180, 240)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: paSurface(t, role, color: bg, radius: _myRadius),
+                child: Text(m.text, style: PaText.body.copyWith(color: fg)),
+              ),
             ),
           if (queued)
             Padding(
@@ -485,11 +493,14 @@ class _Attachments extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 220, maxHeight: 240),
                   child: local[a.id] != null
-                      ? Image.file(
-                          File(local[a.id]!),
-                          fit: BoxFit.cover,
-                          cacheWidth: (220 * dpr).round(),
-                          errorBuilder: (_, _, _) => _AttachmentImage(key: ValueKey(a.id), attachment: a, mine: mine),
+                      ? _ImageTap(
+                          image: FileImage(File(local[a.id]!)),
+                          child: Image.file(
+                            File(local[a.id]!),
+                            fit: BoxFit.cover,
+                            cacheWidth: (220 * dpr).round(),
+                            errorBuilder: (_, _, _) => _AttachmentImage(key: ValueKey(a.id), attachment: a, mine: mine),
+                          ),
                         )
                       : _AttachmentImage(key: ValueKey(a.id), attachment: a, mine: mine),
                 ),
@@ -529,11 +540,29 @@ class _AttachmentImageState extends State<_AttachmentImage> {
           cacheWidth: (220 * dpr).round(),
           errorBuilder: (_, _, _) => _FileChip(a: widget.attachment, mine: widget.mine),
         );
-        if (widget.mine || widget.attachment.size == null || !PaScope.of(context).nativeActive) return image;
-        return GestureDetector(onTap: () => downloadToHub(context, widget.attachment), child: image);
+        final savable = !widget.mine && widget.attachment.size != null && PaScope.of(context).nativeActive;
+        return _ImageTap(
+          image: MemoryImage(bytes),
+          onSave: savable ? () => downloadToHub(this.context, widget.attachment) : null,
+          child: image,
+        );
       },
     );
   }
+}
+
+class _ImageTap extends StatelessWidget {
+  const _ImageTap({required this.image, required this.child, this.onSave});
+  final ImageProvider image;
+  final Widget child;
+  final VoidCallback? onSave;
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: true,
+        label: '查看图片',
+        child: GestureDetector(onTap: () => showImageViewer(context, image, onSave: onSave), child: child),
+      );
 }
 
 class _VoiceChip extends StatefulWidget {
@@ -545,6 +574,11 @@ class _VoiceChip extends StatefulWidget {
 }
 
 class _VoiceChipState extends State<_VoiceChip> {
+  String get _length {
+    final seconds = voiceNoteSeconds(widget.attachment.name);
+    return seconds == null ? '语音' : '语音 $seconds″';
+  }
+
   AudioPlayer? _player; // created on first tap: one native player per chip is costly
   bool _loading = false;
   bool _playing = false;
@@ -587,7 +621,7 @@ class _VoiceChipState extends State<_VoiceChip> {
 
   @override
   Widget build(BuildContext context) => PaButton(
-        _playing ? '暂停' : '语音',
+        _playing ? '暂停' : _length,
         kind: BtnKind.outline,
         height: 40,
         icon: _playing ? PaIcons.pause : PaIcons.play,

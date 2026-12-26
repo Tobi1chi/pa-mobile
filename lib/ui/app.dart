@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../media/browser_media.dart';
@@ -18,6 +19,7 @@ import 'pair_screen.dart';
 import 'share_sheet.dart';
 import 'theme.dart';
 import 'thread_screen.dart';
+import 'widgets/common.dart';
 
 typedef BrowserPortFactory = BrowserMediaPort Function();
 typedef CallPortFactory = CallMediaPort Function();
@@ -229,7 +231,7 @@ class _PaAppState extends State<PaApp> {
   }
 
   void _showMessage(String message) {
-    _messenger.currentState?.showSnackBar(SnackBar(content: Text(message)));
+    if (_messenger.currentState case final messenger?) showHint(messenger, message);
   }
 
   @override
@@ -306,7 +308,7 @@ class _PaAppState extends State<PaApp> {
           scaffoldMessengerKey: _messenger,
           builder: (context, child) {
             final call = _activeCall;
-            return Stack(
+            final pages = Stack(
               fit: StackFit.expand,
               children: [
                 child!,
@@ -335,6 +337,12 @@ class _PaAppState extends State<PaApp> {
                     ),
                 ],
               ],
+            );
+            // Full-screen pages (camera, pictures, calls) switch the status bar
+            // to light icons. This is what it returns to.
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+              child: pages,
             );
           },
           home: const _Root(),

@@ -149,9 +149,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   String _boardSubtitle(DashSummary s) {
-    final waiting = s.waiting + _controller.pendingApprovals.length;
+    final waiting = s.waiting + _controller.pendingApprovals.length + (_browserWaits ? 1 : 0);
     if (_data == null) return _loading ? '正在同步…' : '本机 $waiting 件等你';
     return waiting == 0 ? '${s.following} 件在跟' : '${s.following} 件在跟，$waiting 件等你';
+  }
+
+  bool get _browserWaits {
+    final browser = _data?['browser'] as _Json?;
+    return browser?['running'] == true && (browser?['waiting'] == true || browser?['takenOver'] == true);
   }
 
   // ---- 看板 ----
@@ -169,7 +174,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final done = cards.where((c) => c['closedAt'] != null).toList();
     final tabs = [
       ('', '在跟 ${open.length}'),
-      ('waiting', '等你 ${waiting.length + approvals.length}'),
+      ('waiting', '等你 ${waiting.length + approvals.length + (_browserWaits ? 1 : 0)}'),
       ('done', '本周做完 ${done.length}'),
     ];
     final browserCard = browser != null && browser['running'] == true ? _BrowserCard(browser) : null;
@@ -178,9 +183,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'done' => done,
       _ => open,
     };
-    final browserWaits = browser?['waiting'] == true || browser?['takenOver'] == true;
     final list = <Widget>[
-      if (browserCard != null && (_filter == '' || (_filter == 'waiting' && browserWaits))) browserCard,
+      if (browserCard != null && (_filter == '' || (_filter == 'waiting' && _browserWaits))) browserCard,
       if (_filter == 'waiting') for (final a in approvals) _ApprovalCard(a),
       for (final c in shown) _BoardCard(c, onTap: () => _showCard(c)),
     ];
@@ -529,7 +533,7 @@ class _ApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PaTokens.of(context);
     final a = item.approval;
-    final summary = ParsedApproval(a.body).summary ?? '';
+    final summary = ParsedApproval(a.body, title: a.title).summary ?? '';
     return _CardShell(
       waiting: true,
       gap: 8,

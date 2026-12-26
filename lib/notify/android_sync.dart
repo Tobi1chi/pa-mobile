@@ -47,5 +47,9 @@ class AndroidSync {
   Future<bool> batteryExempt() async =>
       await _channel.invokeMethod<bool>('batteryExempt') ?? false;
 
+  /// Null before Android 14, where installing the app already allows it.
+  Future<bool?> fullScreenAllowed() =>
+      _settings.invokeMethod<bool>('fullScreenAllowed');
+
   Future<void> openBatterySettings() => _settings.invokeMethod<void>('battery');
 }

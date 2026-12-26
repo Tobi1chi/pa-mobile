@@ -70,7 +70,7 @@ final _field = RegExp(r'^\s*(?:\*\*)?(致|收件人|抄送|主题|To|Cc|Subject)
 final _link = RegExp(r'\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://\S+)');
 
 class ParsedApproval {
-  ParsedApproval(String body) {
+  ParsedApproval(String body, {this.title = ''}) {
     final lines = body.split('\n');
     var i = 0;
     while (i < lines.length && lines[i].trim().isEmpty) {
@@ -103,16 +103,40 @@ class ParsedApproval {
     }
   }
 
+  final String title;
   final List<(String, String)> fields = [];
   late final String text;
   String? reason;
   Uri? link;
 
-  /// First readable line, for the hero subtitle.
+  static final _salutation = RegExp(
+      r'^(?:(?:您好|你好|大家好|各位好|hi|hello|hey)|(?:尊敬的|亲爱的|dear|hi|hello|hey)\s*.{1,20}|.{1,12}(?:您好|你好))[\s,，:：!！。.]*$',
+      caseSensitive: false);
+
+  /// The host writes a tool call's arguments as "**command**： …".
+  static final _command = RegExp(r'^\*\*command\*\*\s*[:：]\s*(.+)$', multiLine: true);
+
+  /// The host's title is often the first line of the body, cut short with "…".
+  bool _repeatsTitle(String line) {
+    final cut = title.endsWith('…');
+    final head = (cut ? title.substring(0, title.length - 1) : title).trim();
+    return head.isNotEmpty && (cut ? line.startsWith(head) : line == head);
+  }
+
+  /// Two lines for the hero: who it goes to, then the first line that says
+  /// something (a greeting does not, nor does the title again). A shell call
+  /// shows the command itself, since that is what gets approved.
   String? get summary {
-    final first = plainText(text).split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty, orElse: () => '');
-    if (first.isNotEmpty) return first;
-    return reason;
+    final command = _command.firstMatch(text)?.group(1)?.trim();
+    if (command != null) return command;
+    final lines = plainText(text).split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
+    final useful = lines.where((l) => !_salutation.hasMatch(l));
+    final line = useful.where((l) => !_repeatsTitle(l)).firstOrNull ??
+        reason ??
+        (useful.isEmpty ? lines.firstOrNull : null);
+    final to = fields.where((f) => const {'致', '收件人', 'To'}.contains(f.$1)).firstOrNull?.$2;
+    final parts = [if (to != null) '致 $to', ?line];
+    return parts.isEmpty ? null : parts.join('\n');
   }
 }
 
@@ -120,9 +144,24 @@ class ParsedApproval {
 // 等你卡
 
 class WaitingHero extends StatelessWidget {
-  const WaitingHero({super.key, required this.item, required this.total, this.onCollapse});
+  const WaitingHero({
+    super.key,
+    required this.item,
+    this.position = 1,
+    this.total = 1,
+    this.onNext,
+    this.settled,
+    this.onCollapse,
+  });
   final ThreadItem item;
+
+  /// "2/3" in the queue; [onNext] shows the following one.
+  final int position;
   final int total;
+  final VoidCallback? onNext;
+
+  /// False right after this card replaced another one.
+  final bool Function()? settled;
   final VoidCallback? onCollapse;
 
   @override
@@ -130,19 +169,35 @@ class WaitingHero extends StatelessWidget {
     final c = PaScope.read(context);
     final a = item.approval;
     final answered = item.chosenButton != null;
-    final parsed = ParsedApproval(a.body);
+    final parsed = ParsedApproval(a.body, title: a.title);
     return EveryMinute(builder: (context) {
       final expired = _expired(a);
       final canAct = !answered && !expired && c.isOnline;
       final buttons = inlineButtons(a.buttons);
-      var tag = answered ? '已回复 · 等她确认' : waitLabel(a);
-      if (total > 1) tag = '$tag · 共 $total 件';
+      final tag = answered ? '已回复 · 等她确认' : waitLabel(a);
       return HeroCard(
         tone: HeroTone.waiting,
         tag: tag,
         tagIcon: PaIcons.clock,
         title: a.title.isEmpty ? '有件事要你点头' : a.title,
         subtitle: parsed.summary,
+        tagTrailing: total < 2
+            ? null
+            : Pressable(
+                onTap: onNext,
+                semanticLabel: '第 $position 件，共 $total 件，看下一件',
+                child: Container(
+                  height: 26,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: const Color(0x29FFFFFF), borderRadius: BorderRadius.circular(13)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('$position/$total',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
+                    const SizedBox(width: 2),
+                    const PaIcon(PaIcons.chevronRight, size: 14, color: Colors.white),
+                  ]),
+                ),
+              ),
         avatarPath: c.avatarPath,
         onCollapse: onCollapse,
         onSwipeUp: onCollapse,
@@ -154,7 +209,11 @@ class WaitingHero extends StatelessWidget {
               height: 36,
               padding: b == buttons.first ? 18 : 14,
               fg: b == buttons.first ? const Color(0xFF2F3AB8) : null,
-              onTap: canAct ? () => c.pressButton(item.id, b.id) : null,
+              onTap: !canAct
+                  ? null
+                  : () {
+                      if (settled?.call() ?? true) unawaited(c.pressButton(item.id, b.id));
+                    },
             ),
         ],
         trailingAction: Pressable(

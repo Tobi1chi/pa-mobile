@@ -82,6 +82,8 @@ String _readingValue(String id, EdgeMap record, {bool detail = false}) {
       return '可用 ${_number((value as num) / 1e9)} GB';
     case 'phone.notifications':
       return '${(value as List).length} 条通知';
+    case 'phone.live_activities':
+      return (value as List).isEmpty ? '没有进行中的行程' : '${value.length} 项进行中';
     case 'phone.app_usage':
       return '${(value as Map).length} 个应用';
     case 'phone.foreground_app':
@@ -166,6 +168,9 @@ List<String> _extraValues(String id, EdgeMap record) {
         if (e.value is num) '${e.key}  ${_elapsed(e.value)}',
     if (id == 'phone.notifications')
       for (final item in _rows(state)) '${item['app']} · ${_when(item['at'])}',
+    if (id == 'phone.live_activities')
+      for (final item in _rows(state))
+        '${item['app']} · ${_when(item['at'])}\n${(item['lines'] as List? ?? const []).join('\n')}',
   ];
 }
 

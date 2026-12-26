@@ -1,6 +1,8 @@
 package dev.paopen.pa_mobile
 
 import android.content.Context
+import dev.paopen.sense.LiveActivities
+import dev.paopen.sense.LiveReportGate
 import dev.paopen.sense.SenseHost
 import dev.paopen.sense.SenseRuntime
 import org.json.JSONArray
@@ -22,16 +24,18 @@ internal class EdgeNode(
         @Volatile var current: EdgeNode? = null
         @Volatile var listener: PaNotificationCounter? = null
         private val summary = setOf("phone.battery","phone.charging","phone.network",
-            "phone.screen","phone.locked","phone.timezone","phone.dnd","phone.bluetooth","phone.audio_output")
+            "phone.screen","phone.locked","phone.timezone","phone.dnd","phone.bluetooth","phone.audio_output",
+            LiveActivities.ENTITY)
         private val callbacks = setOf("phone.screen","phone.battery","phone.charging","phone.network",
-            "phone.timezone","phone.activity","phone.notifications","phone.dnd","phone.audio_output")
+            "phone.timezone","phone.activity","phone.notifications","phone.dnd","phone.audio_output",LiveActivities.ENTITY)
     }
 
     private val prefs = context.getSharedPreferences("pa_edge",Context.MODE_PRIVATE)
     private val access = EdgePermissions(context)
     val sensors = EdgeSensors(context,::allowed)
     private val services = EdgeServices(context,::allowed)
-    val permissions = access.base + sensors.entities + services.names
+    // Live activities are notifications read in more detail, so they share that grant.
+    val permissions = access.base + sensors.entities - LiveActivities.ENTITY + services.names
     private val events = EdgeEvents(context,this)
     private val runtime = SenseRuntime(context,this,scope)
     private val queue = EdgeQueue(File(context.noBackupFilesDir,"sense/$scope/outbox.db"))
@@ -39,6 +43,8 @@ internal class EdgeNode(
     private var deadline: ScheduledFuture<*>? = null
     private var poll: ScheduledFuture<*>? = null
     private var sweep: ScheduledFuture<*>? = null
+    private var live: ScheduledFuture<*>? = null
+    private val gate = LiveReportGate()
     @Volatile private var polled = emptySet<String>()
     private val sampling = Executors.newFixedThreadPool(2)
     private val reading = ConcurrentHashMap.newKeySet<String>()
@@ -57,7 +63,10 @@ internal class EdgeNode(
     @Volatile private var epoch = 0
 
     private fun enabled(id: String) = !closed && prefs.getBoolean(id,false)
-    override fun allowed(permission: String) = enabled("runtime") && enabled(permission) && access.system(permission)
+    override fun allowed(permission: String): Boolean {
+        val id = if (permission == LiveActivities.ENTITY) "phone.notifications" else permission
+        return enabled("runtime") && enabled(id) && access.system(id)
+    }
 
     fun start() {
         check(prefs.getString("scope",null) == scope)
@@ -104,7 +113,7 @@ internal class EdgeNode(
         }
         // System callbacks handle changes. Check for stale observations every five minutes
         // to keep unchanged summaries within the host's 30 minute freshness window.
-        if (!allowed("report") || lastGrants.none { it in summary }) {
+        if (!allowed("report") || summary.none(::allowed)) {
             sweep?.cancel(false)
             sweep = null
         } else if (sweep == null) {
@@ -146,10 +155,14 @@ internal class EdgeNode(
             queue.revoke()
             services.stop()
             previous.clear()
+            synchronized(gate) { gate.reset() }
         }
         if (changed) {
             prefs.edit().putStringSet("active",grants).apply()
-            if ("report" !in lastGrants) previous.clear()
+            if ("report" !in lastGrants) {
+                previous.clear()
+                synchronized(gate) { gate.reset() }
+            }
             lastGrants = grants
             capabilitiesVersion++
             dirty()
@@ -199,6 +212,24 @@ internal class EdgeNode(
         }
     }
 
+    /** A ride can repost its card many times a second. Read once per burst, after the last of it settles. */
+    fun refreshLive(delay: Long = 300) = guard {
+        synchronized(gate) {
+            if (closed || !allowed(LiveActivities.ENTITY) || live != null) return@guard
+            live = scheduler.schedule({
+                synchronized(gate) { live = null }
+                refresh(LiveActivities.ENTITY)
+            }, delay, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** Distances and countdowns stay on the phone until something worth reporting changes. */
+    private fun liveDue(state: JSONArray, at: Long): Boolean {
+        val decision = synchronized(gate) { gate.offer(state,at) }
+        if (decision is LiveReportGate.Later) refreshLive(decision.delay)
+        return decision == LiveReportGate.Send
+    }
+
     private fun read(entity: String, version: Int = epoch): JSONObject {
         val record = sensors.read(entity)
         check(version == epoch && allowed(entity)) { "permission_denied" }
@@ -209,9 +240,12 @@ internal class EdgeNode(
         val old = previous.put(entity,state.toString())
         val changed = old != state.toString()
         val at = record.getLong("at")
-        if (entity in summary && allowed("report") && (changed || at - (reported[entity] ?: 0) >= 1_200_000L)) {
-            report(if (changed) record else JSONObject(record.toString()).put("freshnessOnly",true))
-            reported[entity] = at
+        if (entity in summary && allowed("report")) {
+            val due = if (state is JSONArray && entity == LiveActivities.ENTITY) liveDue(state,at) else changed
+            if (due || at - (reported[entity] ?: 0) >= 1_200_000L) {
+                report(if (due) record else JSONObject(record.toString()).put("freshnessOnly",true))
+                reported[entity] = at
+            }
         }
         if (changed) {
             val name = when (entity) {
