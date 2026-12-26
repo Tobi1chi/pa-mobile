@@ -85,7 +85,7 @@ internal class EdgeBridge(private val app: Context) {
     }
 
     fun resumed() {
-        serial.execute { node?.reconcile() }
+        serial.execute { node?.resumed() }
     }
 
     private fun run(result: MethodChannel.Result, executor: Executor = serial, block: () -> Any?) {

@@ -1,6 +1,7 @@
 package dev.paopen.pa_mobile
 
 import android.content.Context
+import android.os.SystemClock
 import dev.paopen.sense.LiveActivities
 import dev.paopen.sense.LiveReportGate
 import dev.paopen.sense.SenseHost
@@ -44,6 +45,8 @@ internal class EdgeNode(
     private var poll: ScheduledFuture<*>? = null
     private var sweep: ScheduledFuture<*>? = null
     private var live: ScheduledFuture<*>? = null
+    private var reconnect: ScheduledFuture<*>? = null
+    private var reconnectAt = 0L
     private val gate = LiveReportGate()
     @Volatile private var polled = emptySet<String>()
     private val sampling = Executors.newFixedThreadPool(2)
@@ -173,6 +176,7 @@ internal class EdgeNode(
             started = false
             return
         }
+        connectListener()
         events.start()
         events.activity("phone.activity" in grants)
         if (!started || changed) {
@@ -184,6 +188,29 @@ internal class EdgeNode(
             runtime.emit("runtime.started",edgeJson("at" to System.currentTimeMillis()))
             if (online) runtime.emit("runtime.connected",edgeJson("at" to System.currentTimeMillis()))
         }
+    }
+
+    /** Back in the foreground the system is most likely to allow the bind, so do not wait out the interval. */
+    @Synchronized
+    fun resumed() {
+        reconnectAt = 0
+        reconcile()
+    }
+
+    /** The system normally connects the listener by itself. Step in only when it has not done so. */
+    private fun connectListener() {
+        if (listener != null || reconnect != null || !allowed("phone.notifications")) return
+        val now = SystemClock.elapsedRealtime()
+        if (reconnectAt != 0L && now - reconnectAt < 300_000L) return
+        reconnect = scheduler.schedule({
+            synchronized(this) {
+                reconnect = null
+                if (listener == null && allowed("phone.notifications")) {
+                    reconnectAt = SystemClock.elapsedRealtime()
+                    guard { PaNotificationCounter.reconnect(context) }
+                }
+            }
+        },5,TimeUnit.SECONDS)
     }
 
     fun connection(connected: Boolean) {
@@ -332,6 +359,8 @@ internal class EdgeNode(
         put("permissions",JSONArray(permissions.map { id ->
             edgeJson("id" to id,"enabled" to enabled(id),"allowed" to access.system(id),"supported" to true)
         }))
+        // Access can be granted while the system has still not connected the listener.
+        put("notificationsWaiting",allowed("phone.notifications") && listener == null)
         put("states",runtime.states())
     }
 

@@ -58,6 +58,18 @@ internal class NotificationReports {
 }
 
 class PaNotificationCounter : NotificationListenerService() {
+    companion object {
+        /**
+         * Ask the system to connect a listener that has access but was left unbound, as can happen after an
+         * app update. A rebind alone is ignored unless the listener was unbound on request, so do both.
+         */
+        fun reconnect(context: Context) {
+            val component = ComponentName(context, PaNotificationCounter::class.java)
+            if (Build.VERSION.SDK_INT >= 34) requestUnbind(component)
+            if (Build.VERSION.SDK_INT >= 24) requestRebind(component)
+        }
+    }
+
     private val notices = NotificationReports()
 
     override fun onListenerConnected() {
