@@ -76,6 +76,14 @@ vivo 的字段和华为的字段来自公开接入文档及开源实现，荣耀
 - 通知变动 300 毫秒后读取一次。文字、编号、车牌、时刻有变化时上报，两次至少间隔 20 秒，期间的变化会补报。只有距离、时长、百分比或单独的数字变化时，最多每 5 分钟上报一次。读取命令始终返回手机上的当前值。
 - 上报走配对的加密通道。待发记录和最近状态存放在不参与系统备份的应用私有目录。
 
+### 通知监听未接通
+
+有通知使用权不代表系统已经接通监听器，例如覆盖安装后系统可能没有重新绑定。这时没有通知事件，读取 `phone.notifications` 和 `phone.live_activities` 返回 `listener_unavailable`。没有授权时返回的是 `permission_denied`。
+
+App 在启动、回到前台和同步时检查，5 秒后仍未接通就请求系统重新绑定，后台最多每 5 分钟一次。Android 14 起先请求解绑再请求绑定，因为系统会忽略单独的重新绑定请求。更早的系统只能发出绑定请求，不一定有效。
+
+未接通期间「感知与自动化」首页会显示提示，`status` 的 `notificationsWaiting` 为 `true`。部分国产系统可能还要允许自启动，未逐一验证。
+
 ### 系统遮挡敏感通知
 
 Android 15 起，系统会检查通知的标准标题和正文。判定为敏感时，监听器收到的标题和正文会换成占位文字（英文系统为 “Sensitive notification content hidden”），通知附带的嵌套 Bundle 也会被移除。行程因此可能缺少内容。
@@ -118,7 +126,7 @@ Android 在共享 FlutterEngine 上注册 `MethodChannel('dev.paopen.pa_mobile/e
 | 方法 | 入参 | 返回 |
 | --- | --- | --- |
 | bind | {scope} | null。配对恢复或切换后、开始同步前调用，传 null scope 解绑并停用旧任务 |
-| status | 无 | {bound, enabled, online, lastSync, pending, permissions, entities, services, states, lastError}。时间为毫秒，权限为 [{id, enabled, allowed, supported}]，实体和服务为字符串列表，states 为最近观测列表 |
+| status | 无 | {bound, enabled, online, lastSync, pending, permissions, entities, services, states, lastError, notificationsWaiting}。时间为毫秒，权限为 [{id, enabled, allowed, supported}]，实体和服务为字符串列表，states 为最近观测列表 |
 | grant | {id, enabled} | null。仅手机前台可用，触发必要的系统申请，返回前台后重读 status。runtime 是总开关，单独关掉不会忘记分项选择 |
 | command | 请求本身，如 {tool:"script", action:"list"} | 本地操作结果，支持 [脚本和自动化](sense-runtime.md)、observe 和 service。observe 的 sample 和 history 参数放在 options |
 | batch | {scope, refresh} | 上文的手机请求，暂停或未绑定时为 null。连接后首次请求 refresh 为 true，此后为 false |

@@ -83,7 +83,7 @@ String _error(Exception e) => e is PlatformException
         'location_required' => '请先允许读取位置',
         'location_off' => '请先打开手机定位',
         'location_stale' || 'no_location' => '暂时没有近期位置，稍后再试',
-        'listener_unavailable' => '暂时无法读取通知，请检查通知使用权',
+        'listener_unavailable' => '系统还没有把通知交给 PA，正在重新连接',
         'ssid_unavailable' => '暂时无法获取 Wi-Fi 名称，请检查定位与权限',
         'activity_pending' || 'activity_stale' => '正在等待新的运动记录',
         'sensor_timeout' => '这次没有采到数据，请稍后重试',
@@ -244,7 +244,10 @@ class _EdgeScreenState extends State<EdgeScreen> with WidgetsBindingObserver {
     final enabled = data['enabled'] == true;
     switch (widget._page) {
       case _Page.home:
-        final problem = widget.edge.error ?? data['lastError'];
+        final waiting = data['notificationsWaiting'] == true;
+        // The listener has its own card, and its last error can outlive the problem.
+        final last = data['lastError'];
+        final problem = widget.edge.error ?? (last == 'listener_unavailable' ? null : last);
         return [
           RowGroup(
             children: [
@@ -253,6 +256,13 @@ class _EdgeScreenState extends State<EdgeScreen> with WidgetsBindingObserver {
             ],
           ),
           if (enabled && problem != null && problem != '') PaCard(child: Text('$problem')),
+          if (enabled && waiting)
+            const PaCard(
+              child: Text(
+                '已授权读取通知，但系统还没有接通，暂时收不到通知。PA 会自动重连。'
+                '如果几分钟后仍是这样，请在系统设置里允许 PA 自启动，再重启手机。',
+              ),
+            ),
           RowGroup(
             children: [
               PaRow(
